@@ -28,6 +28,7 @@ As decisões estão escritas antes do código e o código segue elas:
 | [ADR-0001](docs/adr/0001-envelope-encryption-com-tink.md) | Envelope encryption com Google Tink |
 | [ADR-0002](docs/adr/0002-armazenamento-e-rotacao-da-chave-mestra.md) | Armazenamento e rotação da chave mestra |
 | [ADR-0003](docs/adr/0003-clean-architecture-verificada-pelo-archunit.md) | Clean Architecture verificada pelo ArchUnit |
+| [ADR-0004](docs/adr/0004-trilha-de-auditoria-com-hmac-e-ancora.md) | Trilha de auditoria com cadeia de HMAC e âncora no log |
 | [Questionamento da Fase 2](docs/notas/questionamento-fase-2.md) | As 19 perguntas que testaram o desenho e o que elas mudaram |
 
 A maior parte do código é escrita por agentes de IA, sempre por pull request revisado por um humano.
