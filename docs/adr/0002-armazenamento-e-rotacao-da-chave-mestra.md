@@ -19,11 +19,14 @@ acrescenta custo e configuração que não cabem no prazo de cinco semanas do pr
    - O arquivo precisa ter permissão `0400` (leitura só pelo dono). O start **falha fechado** se a
      variável não existir, se o arquivo não existir, se a permissão for mais aberta, se o keyset for
      inválido ou se faltar uma chave que alguma linha do banco referencia.
+   - **O cofre nunca escreve o keyset.** Quem cria e altera o arquivo é o operador, com um script;
+     o cofre só lê, na inicialização. Assim a aplicação nunca tem permissão de escrita sobre a KEK.
 2. O acesso à KEK passa por uma porta do domínio, `MasterKeyProvider`.
    A implementação baseada em arquivo é um adapter; um adapter de KMS de nuvem pode entrar
    depois sem tocar no domínio.
 3. A **rotação de rotina** usa os keysets multichave do Tink:
-   - Uma chave nova é adicionada ao keyset da KEK e promovida a **primária**.
+   - O operador adiciona uma chave nova ao keyset da KEK com o script, promove-a a **primária** e
+     reinicia o cofre, que passa a ler o keyset com as duas chaves.
    - DEKs novas passam a ser embrulhadas com a nova primária na hora.
    - Um job em segundo plano **re-embrulha as DEKs existentes** em lotes, registrando o id da chave da KEK em cada linha.
    - Quando nenhuma linha referencia mais o id da chave antiga, a chave antiga é desabilitada e
@@ -71,3 +74,4 @@ acrescenta custo e configuração que não cabem no prazo de cinco semanas do pr
 | 20/12/2026 | Permissão `0400` do keyset e falha fechada no start. | Questionamento da Fase 2, Q15 |
 | 20/12/2026 | Carência de 7 dias antes de destruir a chave antiga. | Questionamento da Fase 2, Q16 |
 | 20/12/2026 | Prazo corrigido de "dois meses" para cinco semanas, até 24/01/2027. | Questionamento da Fase 2, Q18 |
+| 20/12/2026 | O cofre nunca escreve o keyset: o operador o cria e rotaciona com um script e reinicia o cofre. | Pergunta aberta no PR #31, decidida no #12 |

@@ -1,13 +1,18 @@
 package io.github.pedromalex.archfixtures.violations.tinkleak.adapters.in.web;
 
-import com.google.crypto.tink.TinkStandIn;
+import com.google.crypto.tink.Aead;
+import java.security.GeneralSecurityException;
 
 /** Breaks rule 6: Tink used outside the crypto and keys adapters. */
 public class EncryptingController {
 
-    private final TinkStandIn aead = new TinkStandIn();
+    private final Aead aead;
 
-    public byte[] encrypt(byte[] value) {
+    public EncryptingController(Aead aead) {
+        this.aead = aead;
+    }
+
+    public byte[] encrypt(byte[] value) throws GeneralSecurityException {
         return aead.encrypt(value, new byte[0]);
     }
 }
