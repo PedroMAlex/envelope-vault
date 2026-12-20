@@ -1,28 +1,29 @@
-# Triage Labels
+# Labels de triagem
 
-This repo keeps a small label set in two groups.
+Este repositório mantém um conjunto pequeno de labels, em dois grupos. Os nomes das labels ficam
+em inglês porque as skills de engenharia os leem como identificadores; as descrições são em português.
 
-## Type labels
+## Labels de tipo
 
-What kind of work an issue is. Every issue gets exactly one.
+Que tipo de trabalho um issue é. Todo issue recebe exatamente uma.
 
-| Label         | Meaning                                                        |
-| ------------- | -------------------------------------------------------------- |
-| `bug`         | Something behaves differently from what the docs or tests say  |
-| `enhancement` | New capability or improvement                                  |
-| `docs`        | Documentation only                                             |
-| `security`    | Implements or affects a mitigation in `docs/threat-model.md`   |
+| Label         | Significado                                                        |
+| ------------- | ------------------------------------------------------------------ |
+| `bug`         | Algo se comporta diferente do que dizem os docs ou os testes       |
+| `enhancement` | Capacidade nova ou melhoria                                        |
+| `docs`        | Só documentação                                                    |
+| `security`    | Implementa ou afeta uma mitigação de `docs/threat-model.md`        |
 
-## Triage roles
+## Papéis de triagem
 
-The engineering skills speak in terms of five canonical triage roles. This table maps them to the label strings used here.
+As skills de engenharia falam em cinco papéis canônicos de triagem. Esta tabela os mapeia para as labels usadas aqui.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                    |
-| -------------------------- | -------------------- | ------------------------------------------ |
-| `needs-triage`             | `needs-review`       | Maintainer needs to evaluate this issue    |
-| `needs-info`               | `needs-info`         | Waiting on the reporter for more details   |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent    |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation or decision  |
-| `wontfix`                  | `wontfix`            | Will not be actioned                       |
+| Label em mattpocock/skills | Label neste tracker | Significado                                   |
+| -------------------------- | ------------------- | --------------------------------------------- |
+| `needs-triage`             | `needs-review`      | O mantenedor precisa avaliar este issue       |
+| `needs-info`               | `needs-info`        | Aguardando mais detalhes de quem abriu        |
+| `ready-for-agent`          | `ready-for-agent`   | Totalmente especificado, pronto para um agente |
+| `ready-for-human`          | `ready-for-human`   | Exige implementação ou decisão humana         |
+| `wontfix`                  | `wontfix`           | Não será feito                                |
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
+Quando uma skill menciona um papel (ex.: "aplique a label de pronto para agente"), use a label correspondente desta tabela.

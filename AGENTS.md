@@ -1,74 +1,83 @@
-# AGENTS.md — rules for AI agents working on this repository
+# AGENTS.md — regras para agentes de IA neste repositório
 
-You write code; a human reviews and approves every change.
-Read `docs/threat-model.md` and every file in `docs/adr/` before your first change.
+Você escreve o código; um humano revisa e aprova cada mudança.
+Leia `docs/threat-model.md` e todos os arquivos de `docs/adr/` antes da primeira mudança.
 
-## Workflow
+## Idioma
 
-- Work on a branch and open a **pull request**. Never push to `main`.
-- One concern per PR. Prefer PRs under ~400 changed lines.
-- PR description must include: **what** changed, **why**, **how it was tested**,
-  and **which ADR or threat** (T1–T9) it relates to, if any.
-- If a task is ambiguous or conflicts with an ADR, stop and ask in the PR instead of guessing.
+- **Código em inglês**: identificadores, pacotes, classes, métodos, comentários, javadoc,
+  mensagens de log e de erro, nomes de tabela e coluna, rotas e campos JSON.
+- **Todo o resto em português**: README, ADRs, threat model, PRD, `docs/`, issues,
+  pull requests, descrições de label e mensagens de commit.
+- O prefixo do Conventional Commits continua o padrão (`feat:`, `fix:`, `docs:`…);
+  a descrição depois dele é em português.
 
-## Architecture (ADR-0003)
+## Fluxo de trabalho
 
-- `domain` imports nothing outside the JDK. No Spring, JPA or Tink annotations or types.
-- `application` depends only on `domain`.
-- Adapters never depend on each other.
-- Only `adapters.out.crypto` and `adapters.out.keys` may use Tink.
-- The ArchUnit tests are the source of truth. If they fail, fix the code, not the test.
+- Trabalhe numa branch e abra um **pull request**. Nunca faça push na `main`.
+- Um assunto por PR. Prefira PRs com menos de ~400 linhas alteradas.
+- A descrição do PR deve trazer: **o que** mudou, **por quê**, **como foi testado**
+  e **qual ADR ou ameaça** (T1–T9) ele toca, se houver.
+- Se uma tarefa for ambígua ou conflitar com uma ADR, pare e pergunte no PR em vez de adivinhar.
 
-## Cryptography (ADR-0001, ADR-0002)
+## Arquitetura (ADR-0003)
 
-- Use **only Google Tink**. Never call `javax.crypto` primitives directly, never pick
-  IVs, nonces, modes or padding by hand.
-- Always pass associated data (`secretId:version`) when encrypting or decrypting.
-- Never log, print, serialize to JSON or include in exceptions: secret values,
-  data keys, the master keyset, or API keys. Use the masking value type.
-- Never commit key material. Tests generate fresh keys at runtime.
+- `domain` não importa nada fora da JDK. Nenhuma anotação ou tipo de Spring, JPA ou Tink.
+- `application` depende só de `domain`.
+- Adapters nunca dependem uns dos outros.
+- Só `adapters.out.crypto` e `adapters.out.keys` podem usar o Tink.
+- Os testes ArchUnit são a fonte da verdade. Se reprovarem, corrija o código, não o teste.
 
-## Testing
+## Criptografia (ADR-0001, ADR-0002)
 
-- Every use case has unit tests on the domain/application layer, without Spring.
-- Persistence and API changes have integration tests using **Testcontainers** (PostgreSQL).
-- Security-relevant behaviour needs a test proving the failure case too
-  (e.g. decrypting with wrong associated data must fail; a client outside its
-  path prefix must get the same error as "not found").
-- CI must be green before asking for review.
+- Use **apenas o Google Tink**. Nunca chame primitivas de `javax.crypto` diretamente, nunca
+  escolha IVs, nonces, modos ou padding à mão.
+- Sempre passe associated data (`secretId:version`) ao cifrar e ao decifrar.
+- Nunca registre em log, imprima, serialize em JSON nem inclua em exceções: valores de segredo,
+  data keys, o keyset mestre ou API keys. Use o tipo de valor mascarado.
+- Nunca commite material de chave. Os testes geram chaves novas em tempo de execução.
 
-## Requires explicit human approval — do not do on your own
+## Testes
 
-- Changing or deleting ArchUnit rules, ADRs or the threat model.
-- Adding a new dependency (explain why in the PR and what was considered).
-- Changing anything about key storage, key rotation or the audit hash chain.
-- Disabling, skipping or weakening any test.
+- Todo caso de uso tem testes unitários na camada domain/application, sem Spring.
+- Mudanças de persistência e de API têm testes de integração com **Testcontainers** (PostgreSQL).
+- Comportamento relevante para a segurança precisa de um teste que prove também o caso de falha
+  (ex.: decifrar com associated data errada deve falhar; um cliente fora do seu prefixo de
+  caminho deve receber o mesmo erro que "não encontrado").
+- O CI precisa estar verde antes de pedir revisão.
 
-## Style
+## Exige aprovação humana explícita — não faça por conta própria
 
-- Java 21+, latest stable Spring Boot, Gradle or Maven as set up in week 1.
-- Small classes, explicit names, no clever one-liners in security code.
-- Comments explain *why*, not *what*.
+- Alterar ou apagar regras ArchUnit, ADRs ou o threat model.
+- Adicionar uma dependência nova (explique no PR o porquê e o que foi considerado).
+- Mudar qualquer coisa no armazenamento de chaves, na rotação de chaves ou na hash chain da auditoria.
+- Desabilitar, pular ou enfraquecer qualquer teste.
+
+## Estilo
+
+- Java 21+, Spring Boot estável mais recente, Gradle ou Maven conforme definido na semana 1.
+- Classes pequenas, nomes explícitos, nada de one-liners espertos em código de segurança.
+- Comentários explicam o *porquê*, não o *quê*.
 
 ## Branches
 
-- `main` holds releases only. It changes through a release pull request from `develop`, reviewed by a human.
-- `develop` is the integration branch and the default branch. Every feature branch starts from
-  `develop` and goes back to it through a pull request.
-- Branch names: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`, `test/<slug>`.
-- Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`).
-- Agents never merge. The human reviewer merges.
+- `main` guarda só releases. Ela muda por um pull request de release vindo da `develop`, revisado por um humano.
+- `develop` é a branch de integração e a padrão. Toda branch de trabalho nasce da `develop`
+  e volta para ela por pull request.
+- Nomes de branch: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`, `test/<slug>`.
+- Mensagens de commit seguem o Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`).
+- Agentes nunca fazem merge. Quem faz o merge é o revisor humano.
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues live in this repo's GitHub Issues, one milestone per roadmap week. See `docs/agents/issue-tracker.md`.
+Os issues ficam no GitHub Issues deste repositório, com um milestone por semana do roadmap. Ver `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Four type labels (`bug`, `enhancement`, `docs`, `security`) plus the triage roles, with `needs-review` for `needs-triage`. See `docs/agents/triage-labels.md`.
+Quatro labels de tipo (`bug`, `enhancement`, `docs`, `security`) mais os papéis de triagem, com `needs-review` no lugar de `needs-triage`. Ver `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Contexto único: `GLOSSARY.md` e `docs/adr/` na raiz. Ver `docs/agents/domain.md`.
