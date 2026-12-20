@@ -1,51 +1,51 @@
-# ADR-0003: Clean Architecture enforced by ArchUnit
+# ADR-0003: Clean Architecture verificada pelo ArchUnit
 
-- Status: accepted
-- Date: 2026-12
+- Status: aceita
+- Data: 2026-12
 
-## Context
+## Contexto
 
-Most of the code will be written by AI agents through pull requests. Agents are fast
-but tend to take shortcuts across layers (a controller calling a repository, the
-domain importing Spring). Code review alone does not catch every violation.
-Architecture rules must be **executable**, so the build fails before review.
+A maior parte do código será escrita por agentes de IA, via pull requests. Agentes são rápidos,
+mas tendem a pegar atalhos entre camadas (um controller chamando um repository, o
+domínio importando Spring). Revisão de código sozinha não pega toda violação.
+As regras de arquitetura precisam ser **executáveis**, para que o build reprove antes da revisão.
 
-## Decision
+## Decisão
 
-Packages, under `io.github.pedromalex.vault`:
+Pacotes, sob `io.github.pedromalex.vault`:
 
 ```
-domain/          entities, value objects, domain services, ports (interfaces)
-application/     use cases; depends only on domain
+domain/          entidades, value objects, serviços de domínio, portas (interfaces)
+application/     casos de uso; depende só de domain
 adapters/
-  in/web/        REST controllers, request/response DTOs
-  out/persistence/  JPA entities and repositories
-  out/crypto/    Tink implementations of the crypto ports
-  out/keys/      MasterKeyProvider implementations
-config/          Spring wiring
+  in/web/        controllers REST, DTOs de requisição/resposta
+  out/persistence/  entidades JPA e repositories
+  out/crypto/    implementações Tink das portas de criptografia
+  out/keys/      implementações de MasterKeyProvider
+config/          ligação do Spring
 ```
 
-Rules, checked by ArchUnit tests that run in CI:
+Regras, verificadas por testes ArchUnit que rodam no CI:
 
-1. `domain` depends on **nothing** outside the JDK: no Spring, no JPA, no Tink.
-2. `application` depends only on `domain`.
-3. `adapters` may depend on `application` and `domain`; never the reverse.
-4. Adapters do not depend on each other (`in.web` never touches `out.persistence`).
-5. No cycles between packages.
-6. Only `adapters.out.crypto` and `adapters.out.keys` may import `com.google.crypto.tink`.
+1. `domain` não depende de **nada** fora da JDK: nada de Spring, JPA ou Tink.
+2. `application` depende só de `domain`.
+3. `adapters` podem depender de `application` e `domain`; nunca o contrário.
+4. Adapters não dependem uns dos outros (`in.web` nunca toca `out.persistence`).
+5. Nenhum ciclo entre pacotes.
+6. Só `adapters.out.crypto` e `adapters.out.keys` podem importar `com.google.crypto.tink`.
 
-## Consequences
+## Consequências
 
-- ✅ Violations fail the build, whether written by a person or an agent.
-- ✅ The domain stays testable with plain unit tests, no Spring context.
-- ✅ Swapping Tink, the database or the key source touches one adapter only.
-- ⚠️ More mapping code between layers (DTO ↔ domain ↔ JPA entity). Accepted.
-- ⚠️ ArchUnit rules themselves can be weakened by an agent. Rule: changes to
-  architecture tests require explicit human approval (see `AGENTS.md`).
+- ✅ Violações reprovam o build, sejam escritas por uma pessoa ou por um agente.
+- ✅ O domínio continua testável com testes unitários simples, sem contexto Spring.
+- ✅ Trocar o Tink, o banco ou a fonte de chaves toca um único adapter.
+- ⚠️ Mais código de mapeamento entre camadas (DTO ↔ domínio ↔ entidade JPA). Aceito.
+- ⚠️ As próprias regras ArchUnit podem ser enfraquecidas por um agente. Regra: mudanças nos
+  testes de arquitetura exigem aprovação humana explícita (ver `AGENTS.md`).
 
-## Alternatives considered
+## Alternativas consideradas
 
-- **Layered by technical type only (controller/service/repository)** — rejected:
-  lets the domain leak into persistence and framework code.
-- **Java modules (JPMS) or separate Maven modules** — stronger isolation but heavier
-  setup; may be revisited if the project grows.
+- **Camadas só por tipo técnico (controller/service/repository)** — rejeitada:
+  deixa o domínio vazar para a persistência e para o código de framework.
+- **Módulos Java (JPMS) ou módulos Maven separados** — isolamento mais forte, mas configuração mais
+  pesada; pode ser revisitado se o projeto crescer.

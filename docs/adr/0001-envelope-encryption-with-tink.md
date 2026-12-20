@@ -1,39 +1,39 @@
-# ADR-0001: Envelope encryption with Google Tink
+# ADR-0001: Envelope encryption com Google Tink
 
-- Status: accepted
-- Date: 2026-12
+- Status: aceita
+- Data: 2026-12
 
-## Context
+## Contexto
 
-The vault must store secrets so that a database leak exposes nothing readable,
-and so that changing the master key does not require re-encrypting every secret.
-Implementing cryptography by hand is the most common source of security bugs.
+O cofre precisa guardar segredos de modo que um vazamento do banco não exponha nada legível,
+e que trocar a chave mestra não exija recifrar todos os segredos.
+Implementar criptografia à mão é a fonte mais comum de bugs de segurança.
 
-## Decision
+## Decisão
 
 1. **Envelope encryption**:
-   - Each secret gets its own **data key (DEK)**: a Tink AEAD keyset, `AES256_GCM`.
-   - The secret value is encrypted with its DEK.
-   - The DEK is serialized and encrypted (**wrapped**) with the **master key (KEK)**, also `AES256_GCM`.
-   - The database stores: ciphertext, wrapped DEK, and the id of the KEK version used.
-2. **Associated data** on both layers = `secretId + ":" + version`, binding every
-   ciphertext to its record (threat T2).
-3. **Google Tink** is the only cryptography library allowed. No direct use of
-   `javax.crypto` primitives, no custom modes, IVs or padding.
+   - Cada segredo ganha sua própria **data key (DEK)**: um keyset AEAD do Tink, `AES256_GCM`.
+   - O valor do segredo é cifrado com a sua DEK.
+   - A DEK é serializada e cifrada (**embrulhada**) com a **chave mestra (KEK)**, também `AES256_GCM`.
+   - O banco guarda: o ciphertext, a DEK embrulhada e o id da versão da KEK usada.
+2. **Associated data** nas duas camadas = `secretId + ":" + version`, amarrando cada
+   ciphertext ao seu registro (ameaça T2).
+3. O **Google Tink** é a única biblioteca de criptografia permitida. Nada de uso direto de
+   primitivas de `javax.crypto`, nada de modos, IVs ou padding próprios.
 
-## Consequences
+## Consequências
 
-- ✅ A database dump contains only ciphertext (threat T1).
-- ✅ KEK rotation only re-wraps small DEKs; secret ciphertexts are untouched.
-- ✅ Tink chooses safe defaults (nonces, key sizes) and is hard to misuse.
-- ⚠️ Every read costs two decryptions. Acceptable at this scale; measured in week 5.
-- ⚠️ Adds a dependency whose API must be wrapped behind a domain port, so the
-  domain does not depend on Tink directly (see ADR-0003).
+- ✅ Um dump do banco contém só ciphertext (ameaça T1).
+- ✅ A rotação da KEK só re-embrulha DEKs pequenas; os ciphertexts dos segredos ficam intactos.
+- ✅ O Tink escolhe padrões seguros (nonces, tamanhos de chave) e é difícil de usar errado.
+- ⚠️ Toda leitura custa duas decifrações. Aceitável nesta escala; medido na semana 5.
+- ⚠️ Acrescenta uma dependência cuja API precisa ficar atrás de uma porta do domínio, para que o
+  domínio não dependa do Tink diretamente (ver ADR-0003).
 
-## Alternatives considered
+## Alternativas consideradas
 
-- **Encrypt every secret directly with the master key** — rejected: rotation would
-  re-encrypt everything, and one key protects all data with no separation.
-- **Database-level encryption (TDE / pgcrypto)** — rejected: the database would
-  hold or see the keys, so a database compromise still leaks secrets.
-- **Plain JCA (`javax.crypto`)** — rejected: easy to misuse (IV reuse, wrong modes).
+- **Cifrar cada segredo direto com a chave mestra** — rejeitada: a rotação recifraria
+  tudo, e uma única chave protegeria todos os dados sem separação.
+- **Criptografia no nível do banco (TDE / pgcrypto)** — rejeitada: o banco guardaria ou veria
+  as chaves, então um comprometimento do banco ainda vazaria segredos.
+- **JCA pura (`javax.crypto`)** — rejeitada: fácil de usar errado (reuso de IV, modos errados).

@@ -1,25 +1,25 @@
-# Threat model
+# Modelo de ameaças
 
-Status: draft v1 — reviewed at the end of each roadmap week.
+Status: rascunho v1 — revisado ao fim de cada semana do roadmap.
 
-## 1. What we protect (assets)
+## 1. O que protegemos (ativos)
 
-| Asset | Why it matters |
+| Ativo | Por que importa |
 |---|---|
-| Secret values (passwords, API keys, tokens) | The whole point of the vault. Leaking one compromises another system. |
-| Master key (KEK) | Decrypts every data key, therefore every secret. Highest-value asset. |
-| Data keys (DEKs) | One per secret. Leaking one plaintext DEK exposes one secret. |
-| Client credentials (API keys) | Whoever holds one can act as that client. |
-| Audit log | Evidence of who accessed what. Useless if it can be silently edited. |
+| Valores de segredo (senhas, API keys, tokens) | É a razão de existir do cofre. Vazar um compromete outro sistema. |
+| Chave mestra (KEK) | Decifra todas as data keys, portanto todos os segredos. O ativo de maior valor. |
+| Data keys (DEKs) | Uma por segredo. Vazar uma DEK em claro expõe um segredo. |
+| Credenciais de cliente (API keys) | Quem tem uma pode agir como aquele cliente. |
+| Log de auditoria | Evidência de quem acessou o quê. Inútil se puder ser editado em silêncio. |
 
-## 2. Who we protect it from (actors)
+## 2. De quem protegemos (atores)
 
-- **External attacker** with network access to the API, no credentials.
-- **Attacker with a database dump** (backup leak, SQL injection elsewhere, misconfigured snapshot).
-- **Legitimate client overreaching** — a client that tries to read secrets outside its permissions.
-- **Insider with database access** who tries to read secrets or erase traces from the audit log.
+- **Atacante externo** com acesso de rede à API, sem credenciais.
+- **Atacante com um dump do banco** (vazamento de backup, SQL injection em outro ponto, snapshot mal configurado).
+- **Cliente legítimo que extrapola** — um cliente que tenta ler segredos fora das suas permissões.
+- **Insider com acesso ao banco** que tenta ler segredos ou apagar rastros do log de auditoria.
 
-## 3. Trust boundaries
+## 3. Fronteiras de confiança
 
 ```
 [client app] --HTTPS + API key--> [vault API] --SQL--> [PostgreSQL]
@@ -27,33 +27,33 @@ Status: draft v1 — reviewed at the end of each roadmap week.
                                        +--reads at startup--> [master key source]
 ```
 
-- The database is **not trusted** with plaintext: it only ever stores ciphertext and hashes.
-- The master key lives **outside the database**, in a separate source (see ADR-0002).
-- The vault process memory is trusted (see out of scope).
+- O banco **não é confiável** para texto em claro: ele só guarda ciphertext e hashes.
+- A chave mestra vive **fora do banco**, numa fonte separada (ver ADR-0002).
+- A memória do processo do cofre é confiável (ver fora de escopo).
 
-## 4. Threats and mitigations
+## 4. Ameaças e mitigações
 
-| # | Threat | Mitigation |
+| # | Ameaça | Mitigação |
 |---|---|---|
-| T1 | Database dump leaks secrets | Secrets encrypted with per-secret DEKs; DEKs wrapped by the KEK, which is never stored in the database. A dump contains only ciphertext. |
-| T2 | Attacker swaps ciphertexts between rows (e.g. moves an encrypted secret to a record they can read) | AEAD with **associated data** = secret id + version. Decryption fails if a ciphertext is moved to another record. |
-| T3 | Master key compromised | Versioned KEKs and rotation (ADR-0002): new KEK becomes primary, all DEKs are re-wrapped, old KEK is destroyed. |
-| T4 | Client reads secrets it should not | Every request authenticated by API key; policies restrict each client to path prefixes (e.g. `payments/*`). Deny by default. |
-| T5 | API keys leak from the database | API keys stored only as SHA-256 hashes (keys are high-entropy random values, so a plain hash is sufficient). Shown in plaintext once, at creation. |
-| T6 | Insider edits or deletes audit entries | Append-only audit table with a **hash chain**: each entry stores the hash of the previous one. A verification endpoint detects any break in the chain. |
-| T7 | Secrets leak through logs, errors or metrics | Secret values and key material are never logged; a dedicated value type masks itself in `toString()`. Tested. |
-| T8 | Homemade crypto bugs | No custom primitives. Only Google Tink (ADR-0001). |
-| T9 | Brute force / enumeration on the API | Rate limiting per client; identical error for "not found" and "forbidden". |
+| T1 | Um dump do banco vaza segredos | Segredos cifrados com DEKs por segredo; DEKs embrulhadas pela KEK, que nunca é guardada no banco. Um dump contém só ciphertext. |
+| T2 | O atacante troca ciphertexts entre linhas (ex.: move um segredo cifrado para um registro que ele consegue ler) | AEAD com **associated data** = id do segredo + versão. A decifração falha se um ciphertext for movido para outro registro. |
+| T3 | A chave mestra é comprometida | KEKs versionadas e rotação (ADR-0002): a nova KEK vira a primária, todas as DEKs são re-embrulhadas, a KEK antiga é destruída. |
+| T4 | Um cliente lê segredos que não deveria | Toda requisição autenticada por API key; políticas restringem cada cliente a prefixos de caminho (ex.: `payments/*`). Negar por padrão. |
+| T5 | API keys vazam do banco | API keys guardadas só como hashes SHA-256 (as chaves são valores aleatórios de alta entropia, então um hash simples basta). Mostradas em claro uma única vez, na criação. |
+| T6 | Um insider edita ou apaga entradas da auditoria | Tabela de auditoria só de inserção com uma **hash chain**: cada entrada guarda o hash da anterior. Um endpoint de verificação detecta qualquer quebra na cadeia. |
+| T7 | Segredos vazam por logs, erros ou métricas | Valores de segredo e material de chave nunca vão para log; um tipo de valor dedicado se mascara no `toString()`. Testado. |
+| T8 | Bugs de criptografia caseira | Nenhuma primitiva própria. Só Google Tink (ADR-0001). |
+| T9 | Força bruta / enumeração na API | Rate limiting por cliente; erro idêntico para "não encontrado" e "proibido". |
 
-## 5. Out of scope (stated explicitly)
+## 5. Fora de escopo (declarado explicitamente)
 
-- An attacker with root on the host running the vault (can read process memory, including the KEK).
-- A malicious operator who has access to the master key source.
-- Side-channel attacks (timing, cache) beyond what Tink already handles.
-- Hardware security modules (HSM) and cloud KMS — the design leaves a port for them (ADR-0002) but they are not implemented.
-- High availability and multi-region replication.
+- Um atacante com root no host que roda o cofre (pode ler a memória do processo, inclusive a KEK).
+- Um operador malicioso com acesso à fonte da chave mestra.
+- Ataques de canal lateral (tempo, cache) além do que o Tink já trata.
+- Hardware security modules (HSM) e KMS de nuvem — o desenho deixa uma porta para eles (ADR-0002), mas não são implementados.
+- Alta disponibilidade e replicação multirregião.
 
-## 6. Open questions
+## 6. Questões em aberto
 
-- Should secrets keep old versions after an update? (Leaning yes, with a retention limit.)
-- How long is the old KEK kept after a rotation starts? (Until re-wrap completes + a grace period.)
+- Os segredos devem manter as versões antigas depois de uma atualização? (Tendência: sim, com limite de retenção.)
+- Por quanto tempo a KEK antiga é mantida depois que uma rotação começa? (Até o re-embrulho terminar + um período de carência.)
