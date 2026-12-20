@@ -119,6 +119,25 @@ export VAULT_DB_PASSWORD=vault-dev-only
 curl http://localhost:8080/actuator/health
 ```
 
+### O primeiro administrador
+
+O cofre nunca nasce com uma credencial padrão. O primeiro admin é criado com um token de uso único
+que só o operador conhece:
+
+```bash
+# Um token aleatório num arquivo que só o dono lê (0400); o cofre recusa subir se não for assim
+umask 077 && openssl rand -hex 32 > .keys/bootstrap-token && chmod 400 .keys/bootstrap-token
+export VAULT_BOOTSTRAP_TOKEN_PATH="$PWD/.keys/bootstrap-token"
+
+# Com o cofre no ar: troca o token pelo primeiro admin e devolve a API key dele, uma única vez
+curl -s -X POST http://localhost:8080/v1/bootstrap \
+  -H "Authorization: Bearer $(cat .keys/bootstrap-token)" \
+  -H "Content-Type: application/json" -d '{"name": "first-admin"}'
+```
+
+O bootstrap funciona uma vez só. Depois dele, o arquivo do token pode e deve ser apagado. Sem
+`VAULT_BOOTSTRAP_TOKEN_PATH`, o bootstrap fica desligado.
+
 As regras da ADR-0003 ficam em `src/test/java/.../architecture/`. Cada regra tem um fixture que a
 viola de propósito, e o teste exige que ela reprove: uma regra que não pega nada não passa.
 

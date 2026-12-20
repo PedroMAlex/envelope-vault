@@ -1,0 +1,46 @@
+package io.github.pedromalex.vault.config;
+
+import io.github.pedromalex.vault.adapters.out.keys.FileBootstrapToken;
+import io.github.pedromalex.vault.adapters.out.persistence.JdbcClientRepository;
+import io.github.pedromalex.vault.application.BootstrapAdmin;
+import io.github.pedromalex.vault.application.RegisterClient;
+import io.github.pedromalex.vault.domain.BootstrapToken;
+import io.github.pedromalex.vault.domain.ClientRepository;
+import java.security.SecureRandom;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * Wires client registration and the bootstrap. The token file is read while the application starts,
+ * so an unsafe file stops the startup (ADR-0002, fail closed).
+ */
+@Configuration(proxyBeanMethods = false)
+public class ClientsConfiguration {
+
+    @Bean
+    SecureRandom secureRandom() {
+        return new SecureRandom();
+    }
+
+    @Bean
+    ClientRepository clientRepository(JdbcClient jdbc) {
+        return new JdbcClientRepository(jdbc);
+    }
+
+    @Bean
+    BootstrapToken bootstrapToken(@Value("${VAULT_BOOTSTRAP_TOKEN_PATH:}") String path) {
+        return FileBootstrapToken.load(path);
+    }
+
+    @Bean
+    BootstrapAdmin bootstrapAdmin(BootstrapToken token, ClientRepository repository, SecureRandom random) {
+        return new BootstrapAdmin(token, repository, random);
+    }
+
+    @Bean
+    RegisterClient registerClient(ClientRepository repository, SecureRandom random) {
+        return new RegisterClient(repository, random);
+    }
+}

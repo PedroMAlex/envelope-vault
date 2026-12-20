@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Import;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import({PostgresContainerConfiguration.class, MasterKeysetTestConfiguration.class})
+@Import({PostgresContainerConfiguration.class, MasterKeysetTestConfiguration.class,
+        BootstrapTokenTestConfiguration.class})
 public @interface IntegrationTest {
 }

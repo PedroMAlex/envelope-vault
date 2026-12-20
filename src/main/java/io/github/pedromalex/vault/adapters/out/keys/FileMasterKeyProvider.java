@@ -10,14 +10,8 @@ import com.google.crypto.tink.aead.PredefinedAeadParameters;
 import io.github.pedromalex.vault.domain.MasterKeyProvider;
 import io.github.pedromalex.vault.domain.MasterKeyset;
 import io.github.pedromalex.vault.domain.SensitiveValue;
-import java.io.IOException;
-import java.nio.file.AccessDeniedException;
-import java.nio.file.NoSuchFileException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -34,8 +28,6 @@ import java.util.Set;
 public final class FileMasterKeyProvider implements MasterKeyProvider {
 
     static final String PATH_VARIABLE = "VAULT_MASTER_KEYSET_PATH";
-
-    private static final Set<PosixFilePermission> OWNER_READ_ONLY = Set.of(PosixFilePermission.OWNER_READ);
 
     private final MasterKeyset keyset;
 
@@ -54,8 +46,7 @@ public final class FileMasterKeyProvider implements MasterKeyProvider {
             throw new InvalidMasterKeysetException(PATH_VARIABLE + " is not set; it must point to the master keyset file");
         }
         Path file = Path.of(path.strip());
-        requireOwnerReadOnly(file);
-        byte[] content = read(file);
+        byte[] content = OwnerOnlyFile.read(file, "master keyset file", InvalidMasterKeysetException::new);
         try {
             return new FileMasterKeyProvider(parse(file, content));
         } finally {
@@ -66,35 +57,6 @@ public final class FileMasterKeyProvider implements MasterKeyProvider {
     @Override
     public MasterKeyset current() {
         return keyset;
-    }
-
-    private static void requireOwnerReadOnly(Path file) {
-        Set<PosixFilePermission> permissions;
-        try {
-            permissions = Files.getPosixFilePermissions(file);
-        } catch (NoSuchFileException e) {
-            throw new InvalidMasterKeysetException("master keyset file " + file + " does not exist", e);
-        } catch (AccessDeniedException e) {
-            throw new InvalidMasterKeysetException(
-                    "cannot read master keyset file " + file + ": access denied to the file or its directory", e);
-        } catch (UnsupportedOperationException e) {
-            throw new InvalidMasterKeysetException(
-                    "cannot check the permissions of " + file + ": the file system has no POSIX permissions", e);
-        } catch (IOException e) {
-            throw new InvalidMasterKeysetException("cannot read the permissions of " + file, e);
-        }
-        if (!permissions.equals(OWNER_READ_ONLY)) {
-            throw new InvalidMasterKeysetException("master keyset file " + file + " must have permission 0400 (r--------), but has "
-                    + PosixFilePermissions.toString(permissions));
-        }
-    }
-
-    private static byte[] read(Path file) {
-        try {
-            return Files.readAllBytes(file);
-        } catch (IOException e) {
-            throw new InvalidMasterKeysetException("cannot read master keyset file " + file, e);
-        }
     }
 
     private static MasterKeyset parse(Path file, byte[] content) {
