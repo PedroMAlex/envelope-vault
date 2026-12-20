@@ -7,7 +7,7 @@
 
 A chave mestra (KEK) decifra todas as data keys. Onde ela mora decide o que um
 atacante precisa roubar. Um KMS de nuvem ou um HSM de verdade é a resposta de produção, mas
-acrescenta custo e configuração que não cabem no escopo de dois meses do projeto.
+acrescenta custo e configuração que não cabem no prazo de cinco semanas do projeto, até 24/01/2027.
 
 ## Decisão
 
@@ -16,21 +16,39 @@ acrescenta custo e configuração que não cabem no escopo de dois meses do proj
    - Desenvolvimento local: um keyset gerado por script numa pasta ignorada pelo git.
    - Ambiente implantado: o arquivo secreto / secret mount da plataforma de hospedagem.
    - A KEK **nunca** é guardada no banco, no `application.yml` nem no repositório.
+   - O arquivo precisa ter permissão `0400` (leitura só pelo dono). O start **falha fechado** se a
+     variável não existir, se o arquivo não existir, se a permissão for mais aberta, se o keyset for
+     inválido ou se faltar uma chave que alguma linha do banco referencia.
 2. O acesso à KEK passa por uma porta do domínio, `MasterKeyProvider`.
    A implementação baseada em arquivo é um adapter; um adapter de KMS de nuvem pode entrar
    depois sem tocar no domínio.
-3. A **rotação** usa os keysets multichave do Tink:
+3. A **rotação de rotina** usa os keysets multichave do Tink:
    - Uma chave nova é adicionada ao keyset da KEK e promovida a **primária**.
    - DEKs novas passam a ser embrulhadas com a nova primária na hora.
    - Um job em segundo plano **re-embrulha as DEKs existentes** em lotes, registrando o id da chave da KEK em cada linha.
-   - Quando nenhuma linha referencia mais o id da chave antiga, a chave antiga é desabilitada e depois destruída
-     após um período de carência.
+   - Quando nenhuma linha referencia mais o id da chave antiga, a chave antiga é desabilitada e
+     destruída **7 dias** depois, carência que permite restaurar um backup recente.
    - A rotação é idempotente e retomável: um reinício continua das linhas ainda não re-embrulhadas.
+   - **Custo:** proporcional ao número de DEKs, que são pequenas. Os ciphertexts dos segredos não mudam.
+4. A **resposta a incidente** é uma operação separada, para quando a KEK pode ter vazado:
+   - Re-embrulhar não basta: quem tem a KEK antiga e um dump do banco já tem as DEKs em claro, e
+     as DEKs não mudam na rotação de rotina.
+   - Uma chave nova é promovida a primária, como na rotação.
+   - Para cada versão viva, o cofre decifra o valor, gera uma **DEK nova**, recifra e embrulha com a nova KEK.
+   - Ao final, devolve a lista de caminhos afetados, para que os donos troquem os valores na origem:
+     um valor que pode ter sido lido deve ser tratado como vazado.
+   - A chave comprometida é destruída assim que nenhuma linha a referencia, **sem a carência** da
+     rotação de rotina: mantê-la só serviria a quem a roubou. Backups anteriores ao incidente ficam
+     ilegíveis, e isso é aceito.
+   - Também é retomável, e início e fim entram na trilha de auditoria.
+   - **Custo:** proporcional ao volume de dados, porque todo valor vivo é recifrado.
 
 ## Consequências
 
 - ✅ Um vazamento do banco sozinho não basta: o atacante também precisa do arquivo do keyset (ameaça T1).
 - ✅ Rotação sem downtime: as leituras funcionam durante a rotação porque o keyset tem as duas chaves (ameaça T3).
+- ✅ Um comprometimento da KEK tem resposta definida, que invalida as DEKs vazadas (ameaça T3).
+- ✅ Configuração insegura do keyset é recusada antes de atender qualquer requisição.
 - ✅ Caminho claro de evolução para KMS/HSM pela porta.
 - ⚠️ Quem consegue ler o arquivo do keyset e o banco lê tudo. Aceito e
   declarado como fora de escopo no modelo de ameaças.
@@ -43,3 +61,13 @@ acrescenta custo e configuração que não cabem no escopo de dois meses do proj
   (listagem de processos, crash dumps, endpoints de debug). Um caminho de arquivo é uma exposição menor.
 - **KEK derivada de uma passphrase do operador na inicialização** — rejeitada: exige unseal
   manual a cada reinício, o que complica o deploy para pouco ganho nesta escala.
+
+## Histórico
+
+| Data | Mudança | Origem |
+|---|---|---|
+| 12/2026 | Decisão original. | — |
+| 20/12/2026 | Resposta a incidente separada da rotação de rotina, com o custo de cada uma. | Questionamento da Fase 2, Q1 |
+| 20/12/2026 | Permissão `0400` do keyset e falha fechada no start. | Questionamento da Fase 2, Q15 |
+| 20/12/2026 | Carência de 7 dias antes de destruir a chave antiga. | Questionamento da Fase 2, Q16 |
+| 20/12/2026 | Prazo corrigido de "dois meses" para cinco semanas, até 24/01/2027. | Questionamento da Fase 2, Q18 |
