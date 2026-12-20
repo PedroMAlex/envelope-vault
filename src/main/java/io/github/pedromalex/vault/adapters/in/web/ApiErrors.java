@@ -1,0 +1,79 @@
+package io.github.pedromalex.vault.adapters.in.web;
+
+import io.github.pedromalex.vault.domain.InvalidSecretPathException;
+import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
+import io.github.pedromalex.vault.domain.SecretIntegrityException;
+import io.github.pedromalex.vault.domain.SecretNotFoundException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/**
+ * Turns failures into a small, fixed error body. Nothing from an exception that could carry data
+ * reaches the client or the log: no stack traces, no messages from crypto or the database (T7).
+ */
+@RestControllerAdvice
+class ApiErrors {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
+
+    record ErrorBody(String error, String message) {
+    }
+
+    @ExceptionHandler(InvalidSecretPathException.class)
+    ResponseEntity<ErrorBody> invalidPath(InvalidSecretPathException e) {
+        return error(HttpStatus.BAD_REQUEST, "invalid_path", e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidRequestException.class)
+    ResponseEntity<ErrorBody> invalidRequest(InvalidRequestException e) {
+        return error(HttpStatus.BAD_REQUEST, "invalid_request", e.getMessage());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ErrorBody> unreadableBody() {
+        return error(HttpStatus.BAD_REQUEST, "invalid_request", "the body must be JSON like {\"value\": \"...\"}");
+    }
+
+    @ExceptionHandler(SecretNotFoundException.class)
+    ResponseEntity<ErrorBody> notFound() {
+        return error(HttpStatus.NOT_FOUND, "not_found", "no secret at this path");
+    }
+
+    @ExceptionHandler(SecretAlreadyExistsException.class)
+    ResponseEntity<ErrorBody> alreadyExists() {
+        return error(HttpStatus.CONFLICT, "already_exists", "a secret already exists at this path");
+    }
+
+    @ExceptionHandler(SecretIntegrityException.class)
+    ResponseEntity<ErrorBody> integrity() {
+        // Stored data was altered or moved between records (T2). It deserves attention, not details.
+        log.warn("a stored secret failed its integrity check");
+        return internalError();
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ErrorBody> unexpected(Exception e) {
+        // Spring's own web exceptions (unknown route, wrong method, wrong media type…) already carry
+        // the right status; keep it, but not their message.
+        if (e instanceof ErrorResponse response) {
+            return ResponseEntity.status(response.getStatusCode())
+                    .body(new ErrorBody("request_error", "the request could not be processed"));
+        }
+        log.error("unexpected failure of type {}", e.getClass().getName());
+        return internalError();
+    }
+
+    private static ResponseEntity<ErrorBody> internalError() {
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed");
+    }
+
+    private static ResponseEntity<ErrorBody> error(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status).body(new ErrorBody(code, message));
+    }
+}
