@@ -1,0 +1,2 @@
+-- Baseline: the schema starts empty. Tables arrive with the features that need them,
+-- each in its own versioned migration.

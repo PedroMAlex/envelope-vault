@@ -89,11 +89,28 @@ deixa uma porta para o KMS (`MasterKeyProvider`), mas ele não será implementad
 Pré-requisitos: JDK 21 ou mais novo e Docker. O Maven vem pelo wrapper (`./mvnw`), não precisa instalar.
 
 ```bash
+# Compila e roda todos os testes: unitários, regras de arquitetura e integração
+./mvnw verify
+```
+
+Os testes de integração (classes `*IT`) **exigem Docker**: cada execução sobe um PostgreSQL 16 num
+container pelo Testcontainers, aplica as migrações do Flyway e roda a aplicação inteira contra ele.
+Não dependem do banco do `docker-compose`.
+
+Para subir o cofre localmente:
+
+```bash
 # Banco de desenvolvimento (PostgreSQL 16, só em 127.0.0.1)
 docker compose up -d
 
-# Compila e roda todos os testes, inclusive as regras de arquitetura
-./mvnw verify
+# A conexão vem do ambiente, nunca de um arquivo do repositório
+export VAULT_DB_URL=jdbc:postgresql://localhost:5432/vault
+export VAULT_DB_USER=vault
+export VAULT_DB_PASSWORD=vault-dev-only
+./mvnw spring-boot:run
+
+# Em outro terminal
+curl http://localhost:8080/actuator/health
 ```
 
 As regras da ADR-0003 ficam em `src/test/java/.../architecture/`. Cada regra tem um fixture que a
