@@ -4,6 +4,7 @@ import io.github.pedromalex.vault.domain.InvalidSecretPathException;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
+import io.github.pedromalex.vault.domain.VersionConflictException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -12,6 +13,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Turns failures into a small, fixed error body. Nothing from an exception that could carry data
@@ -35,6 +37,11 @@ class ApiErrors {
         return error(HttpStatus.BAD_REQUEST, "invalid_request", e.getMessage());
     }
 
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ErrorBody> invalidParameter(MethodArgumentTypeMismatchException e) {
+        return error(HttpStatus.BAD_REQUEST, "invalid_request", "\"" + e.getName() + "\" has an invalid value");
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorBody> unreadableBody() {
         return error(HttpStatus.BAD_REQUEST, "invalid_request", "the body must be JSON like {\"value\": \"...\"}");
@@ -45,9 +52,10 @@ class ApiErrors {
         return error(HttpStatus.NOT_FOUND, "not_found", "no secret at this path");
     }
 
-    @ExceptionHandler(SecretAlreadyExistsException.class)
-    ResponseEntity<ErrorBody> alreadyExists() {
-        return error(HttpStatus.CONFLICT, "already_exists", "a secret already exists at this path");
+    // A PUT on an existing path adds a version, so both exceptions only mean another writer won a race.
+    @ExceptionHandler({SecretAlreadyExistsException.class, VersionConflictException.class})
+    ResponseEntity<ErrorBody> concurrentUpdate() {
+        return error(HttpStatus.CONFLICT, "concurrent_update", "another update to this secret happened at the same time; retry");
     }
 
     @ExceptionHandler(SecretIntegrityException.class)

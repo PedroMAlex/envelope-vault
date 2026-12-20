@@ -8,5 +8,16 @@ public interface SecretRepository {
     /** @throws SecretAlreadyExistsException if a secret already lives at the version's path */
     void createFirstVersion(SecretVersion version);
 
+    /**
+     * Adds a version to an existing secret and deletes every version older than the {@code retained}
+     * latest ones, with their wrapped data keys, in one transaction.
+     *
+     * @throws VersionConflictException if that version number was taken by a concurrent writer
+     */
+    void addVersion(SecretVersion version, int retained);
+
     Optional<SecretVersion> findLatest(SecretPath path);
+
+    /** Empty if the version never existed or was already discarded. */
+    Optional<SecretVersion> findVersion(SecretPath path, int version);
 }

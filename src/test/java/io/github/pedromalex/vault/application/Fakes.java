@@ -10,6 +10,7 @@ import io.github.pedromalex.vault.domain.SecretRepository;
 import io.github.pedromalex.vault.domain.SecretVersion;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import io.github.pedromalex.vault.domain.ValueCipher;
+import io.github.pedromalex.vault.domain.VersionConflictException;
 import io.github.pedromalex.vault.domain.WrappedDataKey;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -31,18 +33,48 @@ final class Fakes {
 
     static final class Repository implements SecretRepository {
 
-        final Map<SecretPath, SecretVersion> latest = new HashMap<>();
+        final Map<SecretPath, TreeMap<Integer, SecretVersion>> versions = new HashMap<>();
+        /** How many of the next addVersion calls fail as if another writer took the version first. */
+        int conflictsToSimulate;
 
         @Override
         public void createFirstVersion(SecretVersion version) {
-            if (latest.putIfAbsent(version.path(), version) != null) {
+            if (versions.containsKey(version.path())) {
                 throw new SecretAlreadyExistsException();
             }
+            versions.put(version.path(), new TreeMap<>(Map.of(version.version(), version)));
+        }
+
+        @Override
+        public void addVersion(SecretVersion version, int retained) {
+            if (conflictsToSimulate > 0) {
+                conflictsToSimulate--;
+                throw new VersionConflictException();
+            }
+            TreeMap<Integer, SecretVersion> all = versions.get(version.path());
+            if (all.containsKey(version.version())) {
+                throw new VersionConflictException();
+            }
+            all.put(version.version(), version);
+            all.headMap(version.version() - retained + 1).clear();
         }
 
         @Override
         public Optional<SecretVersion> findLatest(SecretPath path) {
-            return Optional.ofNullable(latest.get(path));
+            return Optional.ofNullable(versions.get(path)).map(all -> all.lastEntry().getValue());
+        }
+
+        @Override
+        public Optional<SecretVersion> findVersion(SecretPath path, int version) {
+            return Optional.ofNullable(versions.get(path)).map(all -> all.get(version));
+        }
+
+        SecretVersion latest(SecretPath path) {
+            return findLatest(path).orElseThrow();
+        }
+
+        void replace(SecretVersion version) {
+            versions.get(version.path()).put(version.version(), version);
         }
     }
 

@@ -8,9 +8,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -37,7 +41,7 @@ class SecretApiIT {
         assertThat(stored.statusCode()).isEqualTo(201);
         assertThat(stored.body()).contains("\"version\":1").contains("\"path\":\"" + path + "\"");
         assertThat(read.statusCode()).isEqualTo(200);
-        assertThat(read.body()).contains("\"value\":\"example-only-value\"");
+        assertThat(read.body()).contains("\"value\":\"example-only-value\"").contains("\"version\":1");
     }
 
     /** T1: a dump of every table in the schema contains no value in clear. */
@@ -141,12 +145,95 @@ class SecretApiIT {
     }
 
     @Test
-    void storingTheSamePathTwiceIsAConflict() throws Exception {
+    void storingAnExistingPathCreatesTheNextVersion() throws Exception {
         String path = uniquePath();
         put(path, "{\"value\": \"first\"}");
 
-        assertThat(put(path, "{\"value\": \"second\"}").statusCode()).isEqualTo(409);
-        assertThat(get(path).body()).contains("\"value\":\"first\"");
+        HttpResponse<String> second = put(path, "{\"value\": \"second\"}");
+
+        assertThat(second.statusCode()).isEqualTo(201);
+        assertThat(second.body()).contains("\"version\":2");
+        assertThat(get(path).body()).contains("\"value\":\"second\"").contains("\"version\":2");
+        assertThat(get(path + "?version=1").body()).contains("\"value\":\"first\"").contains("\"version\":1");
+    }
+
+    @Test
+    void everyVersionHasItsOwnWrappedDataKey() throws Exception {
+        String path = uniquePath();
+        put(path, "{\"value\": \"same-value\"}");
+        put(path, "{\"value\": \"same-value\"}");
+
+        List<byte[]> keys = jdbc.sql("""
+                select v.wrapped_dek from secret_version v join secret s on s.id = v.secret_id
+                where s.path = :path order by v.version
+                """).param("path", path).query(byte[].class).list();
+
+        assertThat(keys).hasSize(2);
+        assertThat(keys.get(0)).isNotEqualTo(keys.get(1));
+    }
+
+    @Test
+    void onlyTheFiveLatestVersionsAreKeptWithTheirKeys() throws Exception {
+        String path = uniquePath();
+        for (int i = 1; i <= 6; i++) {
+            put(path, "{\"value\": \"v" + i + "\"}");
+        }
+
+        List<Integer> stored = jdbc.sql("""
+                select v.version from secret_version v join secret s on s.id = v.secret_id
+                where s.path = :path order by v.version
+                """).param("path", path).query(Integer.class).list();
+
+        assertThat(stored).containsExactly(2, 3, 4, 5, 6);
+        assertThat(get(path + "?version=1").statusCode()).isEqualTo(404);
+        assertThat(get(path + "?version=2").body()).contains("\"value\":\"v2\"");
+    }
+
+    @Test
+    void concurrentUpdatesNeverShareAVersionNumber() throws Exception {
+        String path = uniquePath();
+        put(path, "{\"value\": \"v1\"}");
+
+        List<Integer> statuses;
+        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+            List<Future<HttpResponse<String>>> writes = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                String body = "{\"value\": \"concurrent-" + i + "\"}";
+                writes.add(pool.submit(() -> put(path, body)));
+            }
+            statuses = new ArrayList<>();
+            for (Future<HttpResponse<String>> write : writes) {
+                statuses.add(write.get().statusCode());
+            }
+        }
+        List<Integer> versions = jdbc.sql("""
+                select v.version from secret_version v join secret s on s.id = v.secret_id
+                where s.path = :path order by v.version
+                """).param("path", path).query(Integer.class).list();
+
+        // Each write either got its own version or was told to retry; none is lost silently.
+        assertThat(statuses).allMatch(status -> status == 201 || status == 409).contains(201);
+        long created = statuses.stream().filter(status -> status == 201).count();
+        assertThat(versions).doesNotHaveDuplicates().hasSize((int) Math.min(5, created + 1));
+        assertThat(versions.get(versions.size() - 1)).isEqualTo((int) created + 1);
+    }
+
+    @Test
+    void aVersionThatNeverExistedIsNotFound() throws Exception {
+        String path = uniquePath();
+        put(path, "{\"value\": \"v1\"}");
+
+        assertThat(get(path + "?version=99").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void anInvalidVersionIsABadRequest() throws Exception {
+        String path = uniquePath();
+        put(path, "{\"value\": \"v1\"}");
+
+        assertThat(get(path + "?version=0").statusCode()).isEqualTo(400);
+        assertThat(get(path + "?version=abc").statusCode()).isEqualTo(400);
+        assertThat(get(path + "?version=").statusCode()).isEqualTo(400);
     }
 
     @Test
