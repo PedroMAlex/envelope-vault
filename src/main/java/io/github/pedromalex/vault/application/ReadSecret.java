@@ -10,8 +10,9 @@ import io.github.pedromalex.vault.domain.SensitiveValue;
 import io.github.pedromalex.vault.domain.ValueCipher;
 
 /**
- * Reads the latest version of a secret: the master key unwraps the data key, the data key decrypts
- * the value. Both steps check the associated data, so data moved from another record fails (T2).
+ * Reads a version of a secret: the master key unwraps the data key, the data key decrypts the value.
+ * Both steps check the associated data, so data moved from another record, or from another version of
+ * the same secret, fails (threat T2).
  */
 public class ReadSecret {
 
@@ -25,14 +26,29 @@ public class ReadSecret {
         this.wrapper = wrapper;
     }
 
-    /**
-     * @throws SecretNotFoundException if no secret lives at the path
-     * @throws io.github.pedromalex.vault.domain.SecretIntegrityException if the stored data was tampered with
-     */
-    public SensitiveValue read(SecretPath path) {
-        SecretVersion version = repository.findLatest(path).orElseThrow(SecretNotFoundException::new);
+    /** A decrypted version. Close it to wipe the value. */
+    public record Revealed(SecretPath path, int version, SensitiveValue value) implements AutoCloseable {
+
+        @Override
+        public void close() {
+            value.destroy();
+        }
+    }
+
+    /** The latest version. @throws SecretNotFoundException if no secret lives at the path */
+    public Revealed read(SecretPath path) {
+        return reveal(repository.findLatest(path).orElseThrow(SecretNotFoundException::new));
+    }
+
+    /** A specific version. @throws SecretNotFoundException if it never existed or was discarded */
+    public Revealed read(SecretPath path, int version) {
+        return reveal(repository.findVersion(path, version).orElseThrow(SecretNotFoundException::new));
+    }
+
+    private Revealed reveal(SecretVersion version) {
         try (DataKey key = wrapper.unwrap(version.wrappedKey(), version.associatedData())) {
-            return cipher.decrypt(key, version.ciphertext(), version.associatedData());
+            SensitiveValue value = cipher.decrypt(key, version.ciphertext(), version.associatedData());
+            return new Revealed(version.path(), version.version(), value);
         }
     }
 }

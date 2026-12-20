@@ -11,11 +11,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Secrets by path: {@code PUT /v1/secrets/payments/stripe-key} stores, {@code GET} reads.
+ * Secrets by path: {@code PUT /v1/secrets/payments/stripe-key} stores a new version, {@code GET} reads
+ * the latest one, and {@code GET ...?version=n} reads a specific one.
  *
  * <p>Not authenticated yet: API keys arrive in week 3 (#17), and nothing is released before that.
  */
@@ -40,7 +42,7 @@ public class SecretController {
     record StoredResponse(String path, int version) {
     }
 
-    record SecretResponse(String path, String value) {
+    record SecretResponse(String path, int version, String value) {
     }
 
     @PutMapping("/{*path}")
@@ -60,11 +62,27 @@ public class SecretController {
     }
 
     @GetMapping("/{*path}")
-    SecretResponse read(@PathVariable String path) {
+    SecretResponse read(@PathVariable String path, @RequestParam(name = "version", required = false) String versionParam) {
         SecretPath secretPath = toSecretPath(path);
-        try (SensitiveValue value = readSecret.read(secretPath)) {
-            return new SecretResponse(secretPath.value(), new String(value.reveal(), StandardCharsets.UTF_8));
+        Integer version = versionParam == null ? null : parseVersion(versionParam);
+        try (ReadSecret.Revealed revealed =
+                version == null ? readSecret.read(secretPath) : readSecret.read(secretPath, version)) {
+            return new SecretResponse(revealed.path().value(), revealed.version(),
+                    new String(revealed.value().reveal(), StandardCharsets.UTF_8));
         }
+    }
+
+    /** Present but empty, non-numeric or below 1 is an error: never fall back to the latest version. */
+    private static int parseVersion(String raw) {
+        try {
+            int version = Integer.parseInt(raw);
+            if (version >= 1) {
+                return version;
+            }
+        } catch (NumberFormatException e) {
+            // falls through to the error below
+        }
+        throw new InvalidRequestException("\"version\" must be a whole number starting at 1");
     }
 
     /** The {@code {*path}} capture keeps the leading slash of the remaining path. */

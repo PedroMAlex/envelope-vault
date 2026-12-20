@@ -3,22 +3,27 @@ package io.github.pedromalex.vault.application;
 import io.github.pedromalex.vault.domain.AssociatedData;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
+import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretId;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
 import io.github.pedromalex.vault.domain.SecretVersion;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import io.github.pedromalex.vault.domain.ValueCipher;
+import io.github.pedromalex.vault.domain.VersionConflictException;
 import io.github.pedromalex.vault.domain.WrappedDataKey;
+import java.util.Optional;
 
 /**
- * Creates a secret with envelope encryption (ADR-0001): a fresh data key encrypts the value, the
- * master key wraps the data key, and both are bound to the secret id and version (threat T2). Only
- * ciphertext and the wrapped key reach the repository (threat T1).
+ * Stores a new version of a secret with envelope encryption (ADR-0001). The first store creates the
+ * secret; each later one adds the next version, immutable and with its own data key, and only the
+ * {@value #RETAINED_VERSIONS} latest versions are kept. Every version is bound to the secret id and its
+ * own number (threat T2). Only ciphertext and the wrapped key reach the repository (threat T1).
  */
 public class StoreSecret {
 
-    private static final int FIRST_VERSION = 1;
+    /** Enough to roll back a bad update; old values do not linger forever (questionamento Q8). */
+    public static final int RETAINED_VERSIONS = 5;
 
     private final SecretRepository repository;
     private final ValueCipher cipher;
@@ -34,15 +39,39 @@ public class StoreSecret {
     public record Stored(SecretPath path, int version) {
     }
 
-    /** @throws io.github.pedromalex.vault.domain.SecretAlreadyExistsException if the path is taken */
+    /**
+     * Two writers on the same path race for the same version number; the loser retries once against
+     * the version the winner created.
+     *
+     * @throws VersionConflictException if the retry also lost the race
+     */
     public Stored store(SecretPath path, SensitiveValue value) {
-        SecretId id = SecretId.newId();
-        AssociatedData associatedData = AssociatedData.of(id, FIRST_VERSION);
+        try {
+            return storeNextVersion(path, value);
+        } catch (SecretAlreadyExistsException | VersionConflictException lostTheRace) {
+            return storeNextVersion(path, value);
+        }
+    }
+
+    private Stored storeNextVersion(SecretPath path, SensitiveValue value) {
+        Optional<SecretVersion> latest = repository.findLatest(path);
+        SecretId id = latest.map(SecretVersion::id).orElseGet(SecretId::newId);
+        int version = latest.map(current -> current.version() + 1).orElse(1);
+        SecretVersion sealed = seal(id, path, version, value);
+        if (latest.isEmpty()) {
+            repository.createFirstVersion(sealed);
+        } else {
+            repository.addVersion(sealed, RETAINED_VERSIONS);
+        }
+        return new Stored(path, version);
+    }
+
+    private SecretVersion seal(SecretId id, SecretPath path, int version, SensitiveValue value) {
+        AssociatedData associatedData = AssociatedData.of(id, version);
         try (DataKey key = cipher.newDataKey()) {
             byte[] ciphertext = cipher.encrypt(key, value, associatedData);
             WrappedDataKey wrappedKey = wrapper.wrap(key, associatedData);
-            repository.createFirstVersion(new SecretVersion(id, path, FIRST_VERSION, ciphertext, wrappedKey));
+            return new SecretVersion(id, path, version, ciphertext, wrappedKey);
         }
-        return new Stored(path, FIRST_VERSION);
     }
 }
