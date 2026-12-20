@@ -2,6 +2,7 @@
 # deployed environments take theirs from the hosting platform.
 services:
   postgres:
+    # Keep in step with PostgresContainerConfiguration, which the integration tests use.
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: vault
