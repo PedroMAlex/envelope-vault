@@ -49,3 +49,26 @@ Read `docs/threat-model.md` and every file in `docs/adr/` before your first chan
 - Java 21+, latest stable Spring Boot, Gradle or Maven as set up in week 1.
 - Small classes, explicit names, no clever one-liners in security code.
 - Comments explain *why*, not *what*.
+
+## Branches
+
+- `main` holds releases only. It changes through a release pull request from `develop`, reviewed by a human.
+- `develop` is the integration branch and the default branch. Every feature branch starts from
+  `develop` and goes back to it through a pull request.
+- Branch names: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`, `test/<slug>`.
+- Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`).
+- Agents never merge. The human reviewer merges.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues, one milestone per roadmap week. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Four type labels (`bug`, `enhancement`, `docs`, `security`) plus the triage roles, with `needs-review` for `needs-triage`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
