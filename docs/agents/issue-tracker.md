@@ -53,3 +53,21 @@ Usadas pelo `/wayfinder`. O **mapa** é um único issue, com issues **filhos** c
 - **Issues de segurança** citam no corpo a ameaça (`T1`–`T9` em `docs/threat-model.md`) ou a ADR que implementam.
 - **Fechamento**: o corpo do PR diz `Closes #<n>`; o merge na `develop` fecha o issue. Nunca feche à mão um issue que um PR resolve.
 - **Público**: issues e PRs são lidos por quem nunca falou com o mantenedor. Escreva o contexto, não só a tarefa.
+
+## Quadro do projeto
+
+O andamento é acompanhado no GitHub Project [envelope-vault — roadmap](https://github.com/users/PedroMAlex/projects/2), público e vinculado a este repositório (projeto número `2` do usuário `PedroMAlex`).
+
+Colunas do campo **Status**, em ordem:
+
+| Status         | Quando o card está aqui                               |
+| -------------- | ----------------------------------------------------- |
+| `Backlog`      | Registrado, ainda sem detalhe suficiente para começar |
+| `Pronto`       | Especificado e desbloqueado; pode ser pego            |
+| `Em andamento` | Alguém está implementando                             |
+| `Em revisão`   | PR aberto, aguardando revisão                         |
+| `Concluído`    | Merge feito na `develop`                              |
+
+- **Todo issue novo entra no quadro**: `gh project item-add 2 --owner PedroMAlex --url <issue-url>`, com Status `Backlog` ou `Pronto`.
+- **Ao começar um issue**, mova o card para `Em andamento`; **ao abrir o PR**, para `Em revisão`. Mover: `gh project item-edit --id <item-id> --project-id <project-id> --field-id <status-field-id> --single-select-option-id <option-id>`; os ids saem de `gh project field-list 2 --owner PedroMAlex --format json` e `gh project item-list 2 --owner PedroMAlex --format json`.
+- **`Concluído` é automático**: as automações do GitHub movem o card quando o issue fecha ou o PR é mergeado. Não mova para lá à mão.
