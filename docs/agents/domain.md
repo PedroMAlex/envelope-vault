@@ -17,8 +17,8 @@ Contexto único:
 /
 ├── GLOSSARY.md
 ├── docs/adr/
-│   ├── 0001-envelope-encryption-with-tink.md
-│   └── 0002-master-key-storage-and-rotation.md
+│   ├── 0001-envelope-encryption-com-tink.md
+│   └── 0002-armazenamento-e-rotacao-da-chave-mestra.md
 └── src/
 ```
 
