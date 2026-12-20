@@ -10,7 +10,8 @@ import org.springframework.context.annotation.Import;
 
 /**
  * Marks a test that runs the whole application on a random port against a real PostgreSQL in a
- * container, with the schema built by the Flyway migrations. This is the API seam of the PRD.
+ * container, with the schema built by the Flyway migrations and a master keyset generated for the run.
+ * This is the API seam of the PRD.
  *
  * <p>Every class with this annotation shares one Spring context, so the container starts once per
  * test run. Name such classes {@code *IT} so that Failsafe, not Surefire, runs them.
@@ -18,6 +19,6 @@ import org.springframework.context.annotation.Import;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import(PostgresContainerConfiguration.class)
+@Import({PostgresContainerConfiguration.class, MasterKeysetTestConfiguration.class})
 public @interface IntegrationTest {
 }

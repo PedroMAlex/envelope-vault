@@ -6,7 +6,7 @@ import io.github.pedromalex.archfixtures.compliant.application.StoreSecret;
 
 public class Wiring {
 
-    public SecretController secretController() {
-        return new SecretController(new StoreSecret(new TinkSecretCipher()));
+    public SecretController secretController(String keysetJson) {
+        return new SecretController(new StoreSecret(new TinkSecretCipher(keysetJson)));
     }
 }

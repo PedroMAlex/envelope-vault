@@ -94,6 +94,7 @@ Pré-requisitos: JDK 21 ou mais novo e Docker. O Maven vem pelo wrapper (`./mvnw
 ./mvnw verify
 ```
 
+Os testes nunca usam chaves commitadas: cada execução gera keysets novos na hora.
 Os testes de integração (classes `*IT`) **exigem Docker**: cada execução sobe um PostgreSQL 16 num
 container pelo Testcontainers, aplica as migrações do Flyway e roda a aplicação inteira contra ele.
 Não dependem do banco do `docker-compose`.
@@ -103,6 +104,10 @@ Para subir o cofre localmente:
 ```bash
 # Banco de desenvolvimento (PostgreSQL 16, só em 127.0.0.1)
 docker compose up -d
+
+# Chave mestra de desenvolvimento em .keys/ (ignorada pelo git), com permissão 0400.
+# O script imprime o export de VAULT_MASTER_KEYSET_PATH; rode o que ele mostrar.
+./scripts/generate-dev-keyset.sh
 
 # A conexão vem do ambiente, nunca de um arquivo do repositório
 export VAULT_DB_URL=jdbc:postgresql://localhost:5432/vault

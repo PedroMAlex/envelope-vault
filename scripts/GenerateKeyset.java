@@ -1,0 +1,40 @@
+import com.google.crypto.tink.InsecureSecretKeyAccess;
+import com.google.crypto.tink.KeysetHandle;
+import com.google.crypto.tink.RegistryConfiguration;
+import com.google.crypto.tink.TinkJsonProtoKeysetFormat;
+import com.google.crypto.tink.aead.AeadConfig;
+import com.google.crypto.tink.aead.PredefinedAeadParameters;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+
+/**
+ * Writes a new AES256_GCM master keyset as Tink cleartext JSON, for local development only.
+ * The file is created readable and writable by its owner only, written, then made read-only (0400),
+ * so the key material is never readable by anyone else, not even for an instant.
+ *
+ * <p>Run through scripts/generate-dev-keyset.sh, which builds the classpath.
+ */
+public class GenerateKeyset {
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 1) {
+            System.err.println("usage: GenerateKeyset <output-file>");
+            System.exit(2);
+        }
+        Path out = Path.of(args[0]);
+        AeadConfig.register();
+        KeysetHandle handle = KeysetHandle.newBuilder()
+                .addEntry(KeysetHandle.generateEntryFromParameters(PredefinedAeadParameters.AES256_GCM)
+                        .withRandomId()
+                        .makePrimary())
+                .build();
+        String json = TinkJsonProtoKeysetFormat.serializeKeyset(
+                handle, RegistryConfiguration.get(), InsecureSecretKeyAccess.get());
+
+        Files.createFile(out, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        Files.writeString(out, json, StandardCharsets.UTF_8);
+        Files.setPosixFilePermissions(out, PosixFilePermissions.fromString("r--------"));
+    }
+}
