@@ -248,6 +248,75 @@ class SecretApiIT {
         assertThat(wrongMethod.statusCode()).isEqualTo(405);
     }
 
+    @Test
+    void listsPathsAndVersionsUnderAPrefixWithoutValues() throws Exception {
+        String root = "lst-" + UUID.randomUUID();
+        put(root + "/payments/stripe-key", "{\"value\": \"value-one\"}");
+        put(root + "/payments/stripe-key", "{\"value\": \"value-two\"}");
+        put(root + "/payments-old/root", "{\"value\": \"value-three\"}");
+
+        HttpResponse<String> listed = send("GET", "/v1/secrets?prefix=" + root + "/payments");
+
+        assertThat(listed.statusCode()).isEqualTo(200);
+        assertThat(listed.body())
+                .isEqualTo("{\"secrets\":[{\"path\":\"" + root + "/payments/stripe-key\",\"versions\":[1,2]}]}")
+                .doesNotContain("value-one", "value-two", "value-three");
+    }
+
+    @Test
+    void anUnderscoreInThePrefixIsNotAWildcard() throws Exception {
+        String root = "lst-" + UUID.randomUUID();
+        put(root + "/team_1/key", "{\"value\": \"v\"}");
+        put(root + "/teamX1/key", "{\"value\": \"v\"}");
+
+        String body = send("GET", "/v1/secrets?prefix=" + root + "/team_1").body();
+
+        assertThat(body).contains(root + "/team_1/key").doesNotContain("teamX1");
+    }
+
+    @Test
+    void listingWithoutAPrefixIncludesEverySecret() throws Exception {
+        String path = uniquePath();
+        put(path, "{\"value\": \"v\"}");
+
+        assertThat(send("GET", "/v1/secrets").body()).contains("\"path\":\"" + path + "\"");
+    }
+
+    @Test
+    void anInvalidPrefixIsABadRequest() throws Exception {
+        assertThat(send("GET", "/v1/secrets?prefix=payments/..").statusCode()).isEqualTo(400);
+        assertThat(send("GET", "/v1/secrets?prefix=").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void deletingRemovesTheSecretAndEveryVersion() throws Exception {
+        String path = uniquePath();
+        put(path, "{\"value\": \"v1\"}");
+        put(path, "{\"value\": \"v2\"}");
+
+        HttpResponse<String> deleted = send("DELETE", "/v1/secrets/" + path);
+
+        assertThat(deleted.statusCode()).isEqualTo(204);
+        assertThat(get(path).statusCode()).isEqualTo(404);
+        assertThat(get(path + "?version=1").statusCode()).isEqualTo(404);
+        assertThat(jdbc.sql("""
+                select count(*) from secret_version v
+                where not exists (select 1 from secret s where s.id = v.secret_id)
+                """).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from secret where path = :path").param("path", path)
+                .query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void deletingAMissingSecretIsNotFound() throws Exception {
+        assertThat(send("DELETE", "/v1/secrets/" + uniquePath()).statusCode()).isEqualTo(404);
+    }
+
+    private HttpResponse<String> send(String method, String pathAndQuery) throws Exception {
+        return http.send(HttpRequest.newBuilder(uri(pathAndQuery)).method(method, HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     private HttpResponse<String> put(String path, String json) throws Exception {
         return http.send(HttpRequest.newBuilder(uri("/v1/secrets/" + path))
                         .header("Content-Type", "application/json")

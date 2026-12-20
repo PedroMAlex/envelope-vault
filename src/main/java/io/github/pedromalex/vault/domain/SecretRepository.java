@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.domain;
 
+import java.util.List;
 import java.util.Optional;
 
 /** Stores encrypted secret versions. Never sees a value or a data key in clear. */
@@ -20,4 +21,10 @@ public interface SecretRepository {
 
     /** Empty if the version never existed or was already discarded. */
     Optional<SecretVersion> findVersion(SecretPath path, int version);
+
+    /** Paths and version numbers, sorted by path, of the secrets within the prefix, or of all of them. */
+    List<SecretSummary> list(Optional<SecretPath> prefix);
+
+    /** Deletes the secret and every version. False if there was none. */
+    boolean delete(SecretPath path);
 }

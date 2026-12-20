@@ -1,11 +1,16 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.DeleteSecret;
+import io.github.pedromalex.vault.application.ListSecrets;
 import io.github.pedromalex.vault.application.ReadSecret;
 import io.github.pedromalex.vault.application.StoreSecret;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -17,7 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Secrets by path: {@code PUT /v1/secrets/payments/stripe-key} stores a new version, {@code GET} reads
- * the latest one, and {@code GET ...?version=n} reads a specific one.
+ * the latest one, {@code GET ...?version=n} reads a specific one, and {@code DELETE} removes the secret
+ * with every version. {@code GET /v1/secrets?prefix=payments} lists paths and version numbers.
  *
  * <p>Not authenticated yet: API keys arrive in week 3 (#17), and nothing is released before that.
  */
@@ -30,10 +36,15 @@ public class SecretController {
 
     private final StoreSecret storeSecret;
     private final ReadSecret readSecret;
+    private final ListSecrets listSecrets;
+    private final DeleteSecret deleteSecret;
 
-    public SecretController(StoreSecret storeSecret, ReadSecret readSecret) {
+    public SecretController(
+            StoreSecret storeSecret, ReadSecret readSecret, ListSecrets listSecrets, DeleteSecret deleteSecret) {
         this.storeSecret = storeSecret;
         this.readSecret = readSecret;
+        this.listSecrets = listSecrets;
+        this.deleteSecret = deleteSecret;
     }
 
     record StoreRequest(String value) {
@@ -43,6 +54,27 @@ public class SecretController {
     }
 
     record SecretResponse(String path, int version, String value) {
+    }
+
+    record SummaryResponse(String path, List<Integer> versions) {
+    }
+
+    record ListResponse(List<SummaryResponse> secrets) {
+    }
+
+    /** The exact path {@code /v1/secrets} is more specific than {@code /{*path}}, so it wins here. */
+    @GetMapping
+    ListResponse list(@RequestParam(name = "prefix", required = false) String prefix) {
+        Optional<SecretPath> scope = prefix == null ? Optional.empty() : Optional.of(SecretPath.of(prefix));
+        return new ListResponse(listSecrets.list(scope).stream()
+                .map(summary -> new SummaryResponse(summary.path().value(), summary.versions()))
+                .toList());
+    }
+
+    @DeleteMapping("/{*path}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@PathVariable String path) {
+        deleteSecret.delete(toSecretPath(path));
     }
 
     @PutMapping("/{*path}")

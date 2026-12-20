@@ -4,13 +4,17 @@ import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretId;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
+import io.github.pedromalex.vault.domain.SecretSummary;
 import io.github.pedromalex.vault.domain.SecretVersion;
 import io.github.pedromalex.vault.domain.VersionConflictException;
 import io.github.pedromalex.vault.domain.WrappedDataKey;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +50,9 @@ public class JdbcSecretRepository implements SecretRepository {
     public void addVersion(SecretVersion version, int retained) {
         try {
             insertVersion(version);
-        } catch (DuplicateKeyException e) {
+        } catch (DataIntegrityViolationException e) {
+            // Duplicate key: another writer took this version. Foreign key: the secret was deleted in
+            // between. Either way the caller retries from the current state.
             throw new VersionConflictException();
         }
         // The wrapped data key goes with the row, so the live database can no longer decrypt the value.
@@ -85,6 +91,32 @@ public class JdbcSecretRepository implements SecretRepository {
                 .param("version", version)
                 .query((row, number) -> toVersion(path, row))
                 .optional();
+    }
+
+    @Override
+    public List<SecretSummary> list(Optional<SecretPath> prefix) {
+        // starts_with, not LIKE: '_' is valid in paths and would be a LIKE wildcard ("team_1" matching "teamX1").
+        return jdbc.sql("""
+                select s.path, array_agg(v.version order by v.version) as versions
+                from secret s
+                join secret_version v on v.secret_id = s.id
+                where cast(:prefix as varchar) is null
+                   or s.path = :prefix
+                   or starts_with(s.path, :prefix || '/')
+                group by s.path
+                order by s.path
+                """)
+                .param("prefix", prefix.map(SecretPath::value).orElse(null))
+                .query((row, number) -> new SecretSummary(
+                        SecretPath.of(row.getString("path")),
+                        Arrays.asList((Integer[]) row.getArray("versions").getArray())))
+                .list();
+    }
+
+    @Override
+    public boolean delete(SecretPath path) {
+        // The foreign key cascades: every version and wrapped data key goes with the secret.
+        return jdbc.sql("delete from secret where path = :path").param("path", path.value()).update() > 0;
     }
 
     private static final String SELECT_VERSION = """
