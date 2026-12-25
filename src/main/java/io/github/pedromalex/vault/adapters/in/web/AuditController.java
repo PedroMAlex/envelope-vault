@@ -59,9 +59,12 @@ public class AuditController {
                 Optional.ofNullable(path).map(SecretPath::of),
                 Optional.ofNullable(from).map(raw -> instant("from", raw)),
                 Optional.ofNullable(to).map(raw -> instant("to", raw)));
-        AuditPage page = searchAuditTrail.search(filter,
-                Optional.ofNullable(before).map(raw -> wholeNumber("before", raw, 1, Long.MAX_VALUE)),
-                limit == null ? DEFAULT_PAGE_SIZE : (int) wholeNumber("limit", limit, 1, SearchAuditTrail.MAX_PAGE_SIZE));
+        Optional<Long> cursor = Optional.ofNullable(before).map(raw -> wholeNumber("before", raw, 1, Long.MAX_VALUE));
+        int pageSize = DEFAULT_PAGE_SIZE;
+        if (limit != null) {
+            pageSize = (int) wholeNumber("limit", limit, 1, SearchAuditTrail.MAX_PAGE_SIZE);
+        }
+        AuditPage page = searchAuditTrail.search(filter, cursor, pageSize);
         return new PageResponse(page.entries().stream().map(AuditController::toResponse).toList(),
                 page.nextBefore().orElse(null));
     }

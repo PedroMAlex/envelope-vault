@@ -48,8 +48,9 @@ public class ClientsConfiguration {
     }
 
     @Bean
-    BootstrapAdmin bootstrapAdmin(BootstrapToken token, ClientRepository repository, SecureRandom random) {
-        return new BootstrapAdmin(token, repository, random);
+    BootstrapAdmin bootstrapAdmin(BootstrapToken token, ClientRepository repository, SecureRandom random,
+            AuditTrail audit, AuditedTransactions transactions) {
+        return new TransactionalAdminUseCases.Bootstrap(token, repository, random, audit, transactions);
     }
 
     @Bean

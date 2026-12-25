@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.pedromalex.vault.support.IntegrationTest;
+import io.github.pedromalex.vault.support.TestBootstrap;
 import io.github.pedromalex.vault.support.TestClients;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -68,6 +69,7 @@ class AuditApiIT {
         assertThat(put("/v1/secrets/" + root + "/a", writer.apiKey()).statusCode()).isEqualTo(201);
         assertThat(send("GET", "/v1/secrets/" + root + "/a", writer.apiKey()).statusCode()).isEqualTo(200);
         assertThat(put("/v1/secrets/" + root + "x/b", other.apiKey()).statusCode()).isEqualTo(201);
+        TestClients.grant(port, writer.id(), root + "/deeper/*");
 
         List<Map<String, Object>> underRoot = entries(search("path=" + root, admin));
         List<Map<String, Object>> exact = entries(search("path=" + root + "/a", admin));
@@ -75,6 +77,7 @@ class AuditApiIT {
 
         assertThat(underRoot).extracting(e -> e.get("operation"), e -> e.get("path"), e -> e.get("policy"))
                 .containsExactly(
+                        tuple("GRANT_POLICY", null, root + "/deeper/*"),
                         tuple("READ", root + "/a", null),
                         tuple("WRITE", root + "/a", null),
                         tuple("GRANT_POLICY", null, root + "/*"));
@@ -93,6 +96,48 @@ class AuditApiIT {
         assertThat(entries(search(byClient + "&from=" + before + "&to=" + after, admin))).hasSize(2);
         assertThat(entries(search(byClient + "&to=" + before, admin))).isEmpty();
         assertThat(entries(search(byClient + "&from=" + after, admin))).isEmpty();
+    }
+
+    @Test
+    void thePeriodBoundsAreExactToTheMicrosecond() throws Exception {
+        String admin = TestClients.adminKey(port);
+        TestClients.Issued client = TestClients.register(port, "client");
+        String byClient = "client=" + client.id();
+        String at = (String) entries(search(byClient, admin)).getFirst().get("occurredAt");
+
+        assertThat(entries(search(byClient + "&from=" + at, admin))).hasSize(1);
+        assertThat(entries(search(byClient + "&to=" + at, admin))).isEmpty();
+    }
+
+    @Test
+    void refusedAdminOperationsAreRecordedAsNotFound() throws Exception {
+        String admin = TestClients.adminKey(port);
+        TestClients.Issued billing = TestClients.register(port, "client");
+        String missing = UUID.randomUUID().toString();
+
+        assertThat(send("PUT", "/v1/admin/clients/" + missing + "/policies/refused/*", admin).statusCode())
+                .isEqualTo(404);
+        assertThat(send("DELETE", "/v1/admin/clients/" + billing.id() + "/policies/refused/*", admin).statusCode())
+                .isEqualTo(404);
+
+        assertThat(entries(search("client=" + missing, admin)))
+                .extracting(e -> e.get("operation"), e -> e.get("policy"), e -> e.get("outcome"))
+                .containsExactly(tuple("GRANT_POLICY", "refused/*", "NOT_FOUND"));
+        assertThat(entries(search("client=" + billing.id(), admin)))
+                .extracting(e -> e.get("operation"), e -> e.get("outcome"))
+                .containsExactly(tuple("REMOVE_POLICY", "NOT_FOUND"), tuple("REGISTER_CLIENT", "ALLOWED"));
+    }
+
+    @Test
+    void theFirstAdminIsRecordedAsRegisteringItself() throws Exception {
+        String admin = TestClients.adminKey(port);
+        String firstAdminId = (String) parse(TestBootstrap.firstBootstrap(port).body()).get("id");
+
+        // The first admin acts in every IT, so its registration sits pages back: walk them all.
+        assertThat(allEntries("client=" + firstAdminId + "&limit=500", admin))
+                .filteredOn(entry -> firstAdminId.equals(entry.get("subject")))
+                .extracting(e -> e.get("client"), e -> e.get("operation"), e -> e.get("outcome"))
+                .containsExactly(tuple(firstAdminId, "REGISTER_CLIENT", "ALLOWED"));
     }
 
     @Test
@@ -158,6 +203,17 @@ class AuditApiIT {
         HttpResponse<String> response = send("GET", "/v1/admin/audit?" + query, key);
         assertThat(response.statusCode()).as(query).isEqualTo(200);
         return parse(response.body());
+    }
+
+    private List<Map<String, Object>> allEntries(String query, String key) throws Exception {
+        List<Map<String, Object>> all = new ArrayList<>();
+        Map<String, Object> page = search(query, key);
+        all.addAll(entries(page));
+        while (page.get("nextBefore") != null) {
+            page = search(query + "&before=" + page.get("nextBefore"), key);
+            all.addAll(entries(page));
+        }
+        return all;
     }
 
     private static Map<String, Object> parse(String json) {

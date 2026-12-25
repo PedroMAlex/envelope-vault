@@ -2,17 +2,20 @@ package io.github.pedromalex.vault.config;
 
 import io.github.pedromalex.vault.application.AuditTrail;
 import io.github.pedromalex.vault.application.AuthenticatedClient;
+import io.github.pedromalex.vault.application.BootstrapAdmin;
 import io.github.pedromalex.vault.application.GrantPolicy;
 import io.github.pedromalex.vault.application.IssuedClient;
 import io.github.pedromalex.vault.application.RegisterClient;
 import io.github.pedromalex.vault.application.RemovePolicy;
 import io.github.pedromalex.vault.application.RevokeClient;
+import io.github.pedromalex.vault.domain.BootstrapToken;
 import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientName;
 import io.github.pedromalex.vault.domain.ClientRepository;
 import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.PolicyRepository;
+import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.security.SecureRandom;
 
 /**
@@ -22,6 +25,22 @@ import java.security.SecureRandom;
 final class TransactionalAdminUseCases {
 
     private TransactionalAdminUseCases() {
+    }
+
+    static final class Bootstrap extends BootstrapAdmin {
+
+        private final AuditedTransactions transactions;
+
+        Bootstrap(BootstrapToken token, ClientRepository repository, SecureRandom random, AuditTrail audit,
+                AuditedTransactions transactions) {
+            super(token, repository, random, audit);
+            this.transactions = transactions;
+        }
+
+        @Override
+        public IssuedClient bootstrap(SensitiveValue presentedToken, ClientName name) {
+            return transactions.run(() -> super.bootstrap(presentedToken, name));
+        }
     }
 
     static final class Register extends RegisterClient {

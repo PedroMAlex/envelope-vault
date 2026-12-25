@@ -34,7 +34,7 @@ class ClientUseCasesTest {
     @Nested
     class Bootstrap {
 
-        private final BootstrapAdmin bootstrap = new BootstrapAdmin(ClientFakes.token(TOKEN), repository, random);
+        private final BootstrapAdmin bootstrap = new BootstrapAdmin(ClientFakes.token(TOKEN), repository, random, Fakes.auditTrail());
 
         @Test
         void theRightTokenCreatesTheFirstAdmin() {
@@ -70,7 +70,7 @@ class ClientUseCasesTest {
 
         @Test
         void withoutAConfiguredTokenEverythingIsRefused() {
-            BootstrapAdmin disabled = new BootstrapAdmin(ClientFakes.token(null), repository, random);
+            BootstrapAdmin disabled = new BootstrapAdmin(ClientFakes.token(null), repository, random, Fakes.auditTrail());
 
             assertThatThrownBy(() -> disabled.bootstrap(presented(TOKEN), ClientName.of("first-admin")))
                     .isInstanceOf(BootstrapRefusedException.class);

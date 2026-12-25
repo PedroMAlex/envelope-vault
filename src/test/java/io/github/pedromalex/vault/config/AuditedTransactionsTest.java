@@ -3,7 +3,9 @@ package io.github.pedromalex.vault.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.pedromalex.vault.application.AuditedRefusal;
 import io.github.pedromalex.vault.application.RecordedRefusal;
+import io.github.pedromalex.vault.domain.ClientNotFoundException;
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
@@ -45,6 +47,24 @@ class AuditedTransactionsTest {
     }
 
     @Test
+    void anyRefusalMarkedAsAuditedCommits() {
+        MarkedRefusal refusal = new MarkedRefusal();
+
+        assertThatThrownBy(() -> transactions.run(() -> {
+            throw refusal;
+        })).isSameAs(refusal);
+        assertThat(manager.endings).containsExactly("commit");
+    }
+
+    @Test
+    void anUnmarkedAdminRefusalRollsBack() {
+        assertThatThrownBy(() -> transactions.run(() -> {
+            throw new ClientNotFoundException();
+        })).isInstanceOf(ClientNotFoundException.class);
+        assertThat(manager.endings).containsExactly("rollback");
+    }
+
+    @Test
     void anyOtherFailureRollsBack() {
         assertThatThrownBy(() -> transactions.run(() -> {
             throw new IllegalStateException("audit write failed");
@@ -66,6 +86,10 @@ class AuditedTransactionsTest {
         Constructor<RecordedRefusal> constructor = RecordedRefusal.class.getDeclaredConstructor();
         constructor.setAccessible(true);
         return constructor.newInstance();
+    }
+
+    /** Stands for the admin refusals of the application layer, whose classes this package cannot reach. */
+    private static final class MarkedRefusal extends ClientNotFoundException implements AuditedRefusal {
     }
 
     private static final class Closeable implements AutoCloseable {

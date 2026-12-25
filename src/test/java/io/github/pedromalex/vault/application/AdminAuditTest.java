@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.pedromalex.vault.domain.AuditEvent;
+import io.github.pedromalex.vault.domain.BootstrapRefusedException;
 import io.github.pedromalex.vault.domain.AuditOperation;
 import io.github.pedromalex.vault.domain.AuditOutcome;
 import io.github.pedromalex.vault.domain.ClientId;
@@ -13,6 +14,7 @@ import io.github.pedromalex.vault.domain.ClientNotFoundException;
 import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.PolicyNotFoundException;
+import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.security.SecureRandom;
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +63,20 @@ class AdminAuditTest {
                 AuditEvent.admin(ADMIN.id(), AuditOperation.REVOKE_KEY, missing, null, AuditOutcome.NOT_FOUND),
                 AuditEvent.admin(ADMIN.id(), AuditOperation.GRANT_POLICY, missing, PAYMENTS, AuditOutcome.NOT_FOUND),
                 AuditEvent.admin(ADMIN.id(), AuditOperation.REMOVE_POLICY, billing, PAYMENTS, AuditOutcome.NOT_FOUND));
+    }
+
+    @Test
+    void theFirstAdminIsRecordedAsRegisteringItselfAndARefusedBootstrapLeavesNoEntry() {
+        BootstrapAdmin bootstrap = new BootstrapAdmin(ClientFakes.token("one-time-token-for-this-test"), clients,
+                new SecureRandom(), audit);
+
+        ClientId first = bootstrap.bootstrap(SensitiveValue.ofUtf8("one-time-token-for-this-test"),
+                ClientName.of("first-admin")).id();
+        assertThatThrownBy(() -> bootstrap.bootstrap(SensitiveValue.ofUtf8("wrong"), ClientName.of("second")))
+                .isInstanceOf(BootstrapRefusedException.class);
+
+        assertThat(chain.events()).containsExactly(
+                AuditEvent.admin(first, AuditOperation.REGISTER_CLIENT, first, null, AuditOutcome.ALLOWED));
     }
 
     @Test
