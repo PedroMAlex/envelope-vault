@@ -23,6 +23,10 @@ public record SecretVersion(SecretId id, SecretPath path, int version, byte[] ci
         return ciphertext.clone();
     }
 
+    public SecretVersionRef ref() {
+        return new SecretVersionRef(id, version);
+    }
+
     public AssociatedData associatedData() {
         return AssociatedData.of(id, version);
     }

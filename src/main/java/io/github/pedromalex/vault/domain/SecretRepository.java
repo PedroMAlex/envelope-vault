@@ -1,6 +1,7 @@
 package io.github.pedromalex.vault.domain;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** Stores encrypted secret versions. Never sees a value or a data key in clear. */
@@ -27,4 +28,19 @@ public interface SecretRepository {
 
     /** Deletes the secret and every version. False if there was none. */
     boolean delete(SecretPath path);
+
+    /**
+     * Up to {@code limit} versions whose data key is wrapped by a KEK key other than {@code keyId}, in a fixed
+     * order (secret id, then version), starting after {@code after}. What a master key rotation walks through.
+     */
+    List<SecretVersion> findWrappedByOtherKeys(int keyId, Optional<SecretVersionRef> after, int limit);
+
+    /**
+     * Swaps the wrapped data key of a version and leaves its ciphertext alone. False, changing nothing, if the
+     * version is gone or no longer holds the wrapped key it was read with.
+     */
+    boolean replaceWrappedKey(SecretVersion version, WrappedDataKey rewrapped);
+
+    /** How many stored versions each KEK key wraps the data key of. */
+    Map<Integer, Long> countVersionsByKekKeyId();
 }

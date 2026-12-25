@@ -50,6 +50,26 @@ public final class TestKeysets {
         }
     }
 
+    /**
+     * The keyset with one more AES256_GCM key, promoted to primary, as Tink cleartext JSON: what the operator does
+     * before a routine rotation (ADR-0002). The old keys stay enabled, so what they wrapped still unwraps.
+     */
+    public static String withNewPrimary(String keysetJson) {
+        try {
+            KeysetHandle current = TinkJsonProtoKeysetFormat.parseKeyset(keysetJson, RegistryConfiguration.get(),
+                    InsecureSecretKeyAccess.get());
+            KeysetHandle rotated = KeysetHandle.newBuilder(current)
+                    .addEntry(KeysetHandle.generateEntryFromParameters(PredefinedAeadParameters.AES256_GCM)
+                            .withRandomId()
+                            .makePrimary())
+                    .build();
+            return TinkJsonProtoKeysetFormat.serializeKeyset(rotated, RegistryConfiguration.get(),
+                    InsecureSecretKeyAccess.get());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Writes the content to a new file in the directory with the given POSIX permissions, e.g. "r--------". */
     public static Path writeFile(Path directory, String content, String permissions) {
         try {

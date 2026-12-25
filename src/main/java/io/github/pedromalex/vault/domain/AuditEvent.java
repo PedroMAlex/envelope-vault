@@ -39,4 +39,10 @@ public record AuditEvent(ClientId client, AuditOperation operation, Optional<Sec
         return new AuditEvent(admin, operation, Optional.empty(), Optional.empty(),
                 Optional.of(Objects.requireNonNull(subject, "subject")), Optional.ofNullable(policy), outcome);
     }
+
+    /** An admin operation on the master key, such as starting a rotation. */
+    public static AuditEvent masterKey(ClientId admin, AuditOperation operation) {
+        return new AuditEvent(admin, operation, Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), AuditOutcome.ALLOWED);
+    }
 }

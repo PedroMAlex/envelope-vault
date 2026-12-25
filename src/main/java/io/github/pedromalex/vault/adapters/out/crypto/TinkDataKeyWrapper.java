@@ -34,6 +34,11 @@ public final class TinkDataKeyWrapper implements DataKeyWrapper {
     }
 
     @Override
+    public int primaryKeyId() {
+        return primaryKeyId;
+    }
+
+    @Override
     public WrappedDataKey wrap(DataKey key, AssociatedData associatedData) {
         byte[] material = key.material().reveal();
         try {
