@@ -16,6 +16,8 @@ import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
+import io.github.pedromalex.vault.domain.MasterKeyRotation;
+import io.github.pedromalex.vault.domain.MasterKeyRotationRepository;
 import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
@@ -23,6 +25,7 @@ import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
 import io.github.pedromalex.vault.domain.SecretSummary;
 import io.github.pedromalex.vault.domain.SecretVersion;
+import io.github.pedromalex.vault.domain.SecretVersionRef;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import io.github.pedromalex.vault.domain.UnreadableAuditEntryException;
 import io.github.pedromalex.vault.domain.ValueCipher;
@@ -180,7 +183,12 @@ final class Fakes {
     }
 
     static AuditTrail auditTrail(AuditChain chain) {
-        return new AuditTrail(chain, new Macs(), Clock.fixed(Instant.parse("2027-01-11T10:00:00Z"), ZoneOffset.UTC));
+        return new AuditTrail(chain, new Macs(), fixedClock());
+    }
+
+    /** The fixed time of the fake audit trail. */
+    static Clock fixedClock() {
+        return Clock.fixed(Instant.parse("2027-01-11T10:00:00Z"), ZoneOffset.UTC);
     }
 
     static final class Repository implements SecretRepository {
@@ -243,6 +251,44 @@ final class Fakes {
             return versions.remove(path) != null;
         }
 
+        @Override
+        public List<SecretVersion> findWrappedByOtherKeys(int keyId, Optional<SecretVersionRef> after, int limit) {
+            calls++;
+            return versions.values().stream()
+                    .flatMap(all -> all.values().stream())
+                    .filter(version -> version.wrappedKey().kekKeyId() != keyId)
+                    .filter(version -> after.map(cursor -> BATCH_ORDER.compare(version.ref(), cursor) > 0).orElse(true))
+                    .sorted(Comparator.comparing(SecretVersion::ref, BATCH_ORDER))
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public boolean replaceWrappedKey(SecretVersion version, WrappedDataKey rewrapped) {
+            calls++;
+            TreeMap<Integer, SecretVersion> all = versions.get(version.path());
+            SecretVersion stored = all == null ? null : all.get(version.version());
+            if (stored == null || !Arrays.equals(stored.wrappedKey().bytes(), version.wrappedKey().bytes())) {
+                return false;
+            }
+            all.put(version.version(), new SecretVersion(stored.id(), stored.path(), stored.version(),
+                    stored.ciphertext(), rewrapped));
+            return true;
+        }
+
+        @Override
+        public Map<Integer, Long> countVersionsByKekKeyId() {
+            calls++;
+            return versions.values().stream()
+                    .flatMap(all -> all.values().stream())
+                    .collect(Collectors.groupingBy(version -> version.wrappedKey().kekKeyId(), Collectors.counting()));
+        }
+
+        /** The order PostgreSQL gives (secret_id, version): a UUID compares as unsigned bytes, as its text does. */
+        private static final Comparator<SecretVersionRef> BATCH_ORDER = Comparator
+                .comparing((SecretVersionRef ref) -> ref.secretId().value().toString())
+                .thenComparingInt(SecretVersionRef::version);
+
         SecretVersion latest(SecretPath path) {
             return findLatest(path).orElseThrow();
         }
@@ -290,6 +336,9 @@ final class Fakes {
 
         static final int KEK_KEY_ID = 42;
 
+        /** The key new data keys are wrapped by; a test changes it as an operator promotes a new KEK key. */
+        int primaryKeyId = KEK_KEY_ID;
+
         private record Wrapped(byte[] key, byte[] aad) {
         }
 
@@ -300,7 +349,12 @@ final class Fakes {
         public WrappedDataKey wrap(DataKey key, AssociatedData aad) {
             byte[] handle = uuidBytes();
             wrapped.put(Arrays.toString(handle), new Wrapped(key.material().reveal(), aad.bytes()));
-            return new WrappedDataKey(handle, KEK_KEY_ID);
+            return new WrappedDataKey(handle, primaryKeyId);
+        }
+
+        @Override
+        public int primaryKeyId() {
+            return primaryKeyId;
         }
 
         @Override
@@ -312,6 +366,27 @@ final class Fakes {
             DataKey dataKey = new DataKey(SensitiveValue.of(entry.key()));
             unwrappedKeys.add(dataKey);
             return dataKey;
+        }
+    }
+
+    /** The latest master key rotation in memory; the lock is a no-op, as there is a single thread. */
+    static final class MasterKeyRotations implements MasterKeyRotationRepository {
+
+        MasterKeyRotation latest;
+
+        @Override
+        public Optional<MasterKeyRotation> lock() {
+            return find();
+        }
+
+        @Override
+        public Optional<MasterKeyRotation> find() {
+            return Optional.ofNullable(latest);
+        }
+
+        @Override
+        public void save(MasterKeyRotation rotation) {
+            latest = rotation;
         }
     }
 

@@ -7,7 +7,6 @@ import com.google.crypto.tink.Mac;
 import com.google.crypto.tink.RegistryConfiguration;
 import com.google.crypto.tink.TinkJsonProtoKeysetFormat;
 import com.google.crypto.tink.mac.MacConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import io.github.pedromalex.vault.adapters.in.scheduling.AuditCheckpointPublisher;
 import io.github.pedromalex.vault.adapters.out.persistence.JdbcAuditChainRepository;
 import io.github.pedromalex.vault.application.AuditTrail;
@@ -17,6 +16,7 @@ import io.github.pedromalex.vault.domain.AuditOperation;
 import io.github.pedromalex.vault.domain.AuditOutcome;
 import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.AuditMac;
+import io.github.pedromalex.vault.support.AnotherVault;
 import io.github.pedromalex.vault.support.IntegrationTest;
 import io.github.pedromalex.vault.support.TestClients;
 import io.github.pedromalex.vault.support.TestKeysets;
@@ -38,7 +38,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.json.JsonParserFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -248,16 +247,7 @@ class AuditCheckpointIT {
     }
 
     private ConfigurableApplicationContext startAnotherVault() {
-        HikariDataSource database = (HikariDataSource) dataSource;
-        Map<String, Object> properties = new HashMap<>();
-        properties.put("server.port", "0");
-        properties.put("VAULT_DB_URL", database.getJdbcUrl());
-        properties.put("VAULT_DB_USER", database.getUsername());
-        properties.put("VAULT_DB_PASSWORD", database.getPassword());
-        for (String path : List.of("VAULT_MASTER_KEYSET_PATH", "VAULT_AUDIT_KEYSET_PATH", "VAULT_BOOTSTRAP_TOKEN_PATH")) {
-            properties.put(path, environment.getRequiredProperty(path));
-        }
-        return new SpringApplicationBuilder(EnvelopeVaultApplication.class).properties(properties).run();
+        return AnotherVault.start(dataSource, environment, Map.of());
     }
 
     /** Makes the vault publish a checkpoint now and reads it back from the log, as an auditor would. */

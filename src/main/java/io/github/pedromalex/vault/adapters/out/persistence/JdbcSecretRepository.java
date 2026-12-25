@@ -6,12 +6,15 @@ import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
 import io.github.pedromalex.vault.domain.SecretSummary;
 import io.github.pedromalex.vault.domain.SecretVersion;
+import io.github.pedromalex.vault.domain.SecretVersionRef;
 import io.github.pedromalex.vault.domain.VersionConflictException;
 import io.github.pedromalex.vault.domain.WrappedDataKey;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -123,8 +126,51 @@ public class JdbcSecretRepository implements SecretRepository {
         return jdbc.sql("delete from secret where path = :path").param("path", path.value()).update() > 0;
     }
 
+    @Override
+    public List<SecretVersion> findWrappedByOtherKeys(int keyId, Optional<SecretVersionRef> after, int limit) {
+        // The primary key (secret_id, version) gives the order, so the cursor needs no index of its own.
+        return jdbc.sql(SELECT_VERSION + """
+                where v.kek_key_id <> :keyId
+                  and (cast(:afterSecret as uuid) is null
+                       or (v.secret_id, v.version) > (cast(:afterSecret as uuid), cast(:afterVersion as integer)))
+                order by v.secret_id, v.version
+                limit :limit
+                """)
+                .param("keyId", keyId)
+                .param("afterSecret", after.map(ref -> ref.secretId().value()).orElse(null))
+                .param("afterVersion", after.map(SecretVersionRef::version).orElse(null))
+                .param("limit", limit)
+                .query((row, number) -> toVersion(SecretPath.of(row.getString("path")), row))
+                .list();
+    }
+
+    @Override
+    public boolean replaceWrappedKey(SecretVersion version, WrappedDataKey rewrapped) {
+        // Matching the old wrapped key makes this a no-op on a version deleted or rewritten in the meantime.
+        return jdbc.sql("""
+                update secret_version set wrapped_dek = :rewrapped, kek_key_id = :kekKeyId
+                where secret_id = :id and version = :version and wrapped_dek = :wrapped
+                """)
+                .param("rewrapped", rewrapped.bytes())
+                .param("kekKeyId", rewrapped.kekKeyId())
+                .param("id", version.id().value())
+                .param("version", version.version())
+                .param("wrapped", version.wrappedKey().bytes())
+                .update() == 1;
+    }
+
+    @Override
+    public Map<Integer, Long> countVersionsByKekKeyId() {
+        Map<Integer, Long> counts = new HashMap<>();
+        jdbc.sql("select kek_key_id, count(*) as versions from secret_version group by kek_key_id")
+                .query(row -> {
+                    counts.put(row.getInt("kek_key_id"), row.getLong("versions"));
+                });
+        return counts;
+    }
+
     private static final String SELECT_VERSION = """
-            select s.id, v.version, v.ciphertext, v.wrapped_dek, v.kek_key_id
+            select s.id, s.path, v.version, v.ciphertext, v.wrapped_dek, v.kek_key_id
             from secret s
             join secret_version v on v.secret_id = s.id
             """;
