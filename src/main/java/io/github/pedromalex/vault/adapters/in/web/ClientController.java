@@ -3,14 +3,19 @@ package io.github.pedromalex.vault.adapters.in.web;
 import io.github.pedromalex.vault.application.BootstrapAdmin;
 import io.github.pedromalex.vault.application.IssuedClient;
 import io.github.pedromalex.vault.application.RegisterClient;
+import io.github.pedromalex.vault.application.RevokeClient;
 import io.github.pedromalex.vault.domain.BootstrapRefusedException;
+import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientName;
 import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -20,9 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Clients and their API keys. {@code POST /v1/bootstrap} turns the one-time token into the first admin;
  * {@code POST /v1/admin/clients} registers a client. Both return the new key once, never again.
+ * {@code DELETE /v1/admin/clients/{id}/key} revokes a client's key from the next request on.
  *
- * <p>The admin route is not authenticated yet: API key checks arrive with #17, and nothing is released
- * before that.
+ * <p>The admin routes need a key with the {@code admin} scope; the bootstrap has its own one-time token.
  */
 @RestController
 public class ClientController {
@@ -31,10 +36,12 @@ public class ClientController {
 
     private final BootstrapAdmin bootstrapAdmin;
     private final RegisterClient registerClient;
+    private final RevokeClient revokeClient;
 
-    public ClientController(BootstrapAdmin bootstrapAdmin, RegisterClient registerClient) {
+    public ClientController(BootstrapAdmin bootstrapAdmin, RegisterClient registerClient, RevokeClient revokeClient) {
         this.bootstrapAdmin = bootstrapAdmin;
         this.registerClient = registerClient;
+        this.revokeClient = revokeClient;
     }
 
     record BootstrapRequest(String name) {
@@ -56,6 +63,7 @@ public class ClientController {
 
     @PostMapping("/v1/bootstrap")
     @ResponseStatus(HttpStatus.CREATED)
+    @WithoutApiKey
     IssuedResponse bootstrap(
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestBody BootstrapRequest request) {
@@ -69,8 +77,16 @@ public class ClientController {
 
     @PostMapping("/v1/admin/clients")
     @ResponseStatus(HttpStatus.CREATED)
+    @RequiresScope(ClientScope.ADMIN)
     IssuedResponse register(@RequestBody RegisterRequest request) {
         return toResponse(registerClient.register(name(request.name()), scope(request.scope())));
+    }
+
+    @DeleteMapping("/v1/admin/clients/{id}/key")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @RequiresScope(ClientScope.ADMIN)
+    void revoke(@PathVariable UUID id) {
+        revokeClient.revoke(new ClientId(id));
     }
 
     private static ClientName name(String raw) {

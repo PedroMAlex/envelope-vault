@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.pedromalex.vault.support.BootstrapTokenTestConfiguration;
 import io.github.pedromalex.vault.support.IntegrationTest;
 import io.github.pedromalex.vault.support.TestBootstrap;
+import io.github.pedromalex.vault.support.TestClients;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -85,7 +86,7 @@ class ClientApiIT {
             }
         }
         assertThat(register(uniqueName(), "client").body()).doesNotContain(key);
-        assertThat(send("GET", "/v1/secrets", null).body()).doesNotContain(key);
+        assertThat(send("GET", "/v1/secrets", null, key).body()).doesNotContain(key);
     }
 
     @Test
@@ -119,11 +120,11 @@ class ClientApiIT {
     private HttpResponse<String> register(String name, String scope) throws Exception {
         String body = scope == null ? "{\"name\": \"" + name + "\"}"
                 : "{\"name\": \"" + name + "\", \"scope\": \"" + scope + "\"}";
-        return send("POST", "/v1/admin/clients", body);
+        return send("POST", "/v1/admin/clients", body, TestClients.adminKey(port));
     }
 
-    private HttpResponse<String> send(String method, String path, String json) throws Exception {
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri(path));
+    private HttpResponse<String> send(String method, String path, String json, String apiKey) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + apiKey);
         if (json == null) {
             request.method(method, HttpRequest.BodyPublishers.noBody());
         } else {

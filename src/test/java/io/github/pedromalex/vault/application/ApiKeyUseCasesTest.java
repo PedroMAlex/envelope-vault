@@ -1,0 +1,98 @@
+package io.github.pedromalex.vault.application;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.pedromalex.vault.domain.ClientId;
+import io.github.pedromalex.vault.domain.ClientName;
+import io.github.pedromalex.vault.domain.ClientNotFoundException;
+import io.github.pedromalex.vault.domain.ClientScope;
+import java.security.SecureRandom;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+class ApiKeyUseCasesTest {
+
+    private final ClientFakes.Repository repository = new ClientFakes.Repository();
+    private final RegisterClient register = new RegisterClient(repository, new SecureRandom());
+    private final AuthenticateClient authenticate = new AuthenticateClient(repository);
+    private final RevokeClient revoke = new RevokeClient(repository);
+
+    private IssuedClient registered(String name, ClientScope scope) {
+        return register.register(ClientName.of(name), scope);
+    }
+
+    private static String keyOf(IssuedClient issued) {
+        return new String(issued.key().value().reveal(), UTF_8);
+    }
+
+    @Nested
+    class Authentication {
+
+        @Test
+        void anIssuedKeyIdentifiesItsClientAndScope() {
+            IssuedClient billing = registered("billing", ClientScope.CLIENT);
+
+            assertThat(authenticate.authenticate(keyOf(billing)))
+                    .hasValueSatisfying(client -> {
+                        assertThat(client.id()).isEqualTo(billing.id());
+                        assertThat(client.scope()).isEqualTo(ClientScope.CLIENT);
+                    });
+        }
+
+        @Test
+        void aMissingOrMalformedKeyAuthenticatesNobody() {
+            registered("billing", ClientScope.CLIENT);
+
+            assertThat(authenticate.authenticate(null)).isEmpty();
+            assertThat(authenticate.authenticate("")).isEmpty();
+            assertThat(authenticate.authenticate("not-a-key")).isEmpty();
+        }
+
+        @Test
+        void aWellFormedKeyThatWasNeverIssuedAuthenticatesNobody() {
+            registered("billing", ClientScope.CLIENT);
+
+            assertThat(authenticate.authenticate("evk_" + "A".repeat(43))).isEmpty();
+        }
+    }
+
+    @Nested
+    class Revocation {
+
+        @Test
+        void aRevokedKeyStopsAuthenticatingAtOnce() {
+            IssuedClient billing = registered("billing", ClientScope.CLIENT);
+
+            revoke.revoke(billing.id());
+
+            assertThat(authenticate.authenticate(keyOf(billing))).isEmpty();
+        }
+
+        @Test
+        void revokingOneClientLeavesTheOthersWorking() {
+            IssuedClient billing = registered("billing", ClientScope.CLIENT);
+            IssuedClient payroll = registered("payroll", ClientScope.CLIENT);
+
+            revoke.revoke(billing.id());
+
+            assertThat(authenticate.authenticate(keyOf(payroll))).isPresent();
+        }
+
+        @Test
+        void revokingTwiceIsHarmless() {
+            IssuedClient billing = registered("billing", ClientScope.CLIENT);
+
+            revoke.revoke(billing.id());
+            revoke.revoke(billing.id());
+
+            assertThat(authenticate.authenticate(keyOf(billing))).isEmpty();
+        }
+
+        @Test
+        void anUnknownClientIsNotFound() {
+            assertThatThrownBy(() -> revoke.revoke(ClientId.newId())).isInstanceOf(ClientNotFoundException.class);
+        }
+    }
+}

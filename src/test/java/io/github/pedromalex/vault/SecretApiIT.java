@@ -3,6 +3,7 @@ package io.github.pedromalex.vault;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.pedromalex.vault.support.IntegrationTest;
+import io.github.pedromalex.vault.support.TestClients;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,6 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -30,6 +32,13 @@ class SecretApiIT {
 
     @Autowired
     private JdbcClient jdbc;
+
+    private String clientKey;
+
+    @BeforeEach
+    void issueAClientKey() throws Exception {
+        clientKey = TestClients.register(port, "client").apiKey();
+    }
 
     @Test
     void storesAndReadsASecret() throws Exception {
@@ -239,9 +248,9 @@ class SecretApiIT {
     @Test
     void unknownRoutesAndMethodsKeepTheirHttpStatus() throws Exception {
         HttpResponse<String> unknownRoute = http.send(
-                HttpRequest.newBuilder(uri("/v1/nothing-here")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                authorized(uri("/v1/nothing-here")).GET().build(), HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> wrongMethod = http.send(
-                HttpRequest.newBuilder(uri("/v1/secrets/" + uniquePath())).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                authorized(uri("/v1/secrets/" + uniquePath())).POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
 
         assertThat(unknownRoute.statusCode()).isEqualTo(404);
@@ -313,12 +322,12 @@ class SecretApiIT {
     }
 
     private HttpResponse<String> send(String method, String pathAndQuery) throws Exception {
-        return http.send(HttpRequest.newBuilder(uri(pathAndQuery)).method(method, HttpRequest.BodyPublishers.noBody()).build(),
+        return http.send(authorized(uri(pathAndQuery)).method(method, HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> put(String path, String json) throws Exception {
-        return http.send(HttpRequest.newBuilder(uri("/v1/secrets/" + path))
+        return http.send(authorized(uri("/v1/secrets/" + path))
                         .header("Content-Type", "application/json")
                         .PUT(HttpRequest.BodyPublishers.ofString(json))
                         .build(),
@@ -326,8 +335,12 @@ class SecretApiIT {
     }
 
     private HttpResponse<String> get(String path) throws Exception {
-        return http.send(HttpRequest.newBuilder(uri("/v1/secrets/" + path)).GET().build(),
+        return http.send(authorized(uri("/v1/secrets/" + path)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest.Builder authorized(URI uri) {
+        return HttpRequest.newBuilder(uri).header("Authorization", "Bearer " + clientKey);
     }
 
     private URI uri(String path) {
