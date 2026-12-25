@@ -36,13 +36,19 @@ class RateLimits {
         this.requestsPerClient = new RateLimiter(maxRequestsPerClient, clientWindow, clock);
     }
 
-    /** @return how long the address must wait, when it already failed to authenticate too often */
-    Optional<Duration> addressBlockedFor(String address) {
-        return failuresPerAddress.blockedFor(address);
+    /**
+     * Counts an authentication attempt from the address before the key is looked at, so that parallel guesses
+     * cannot all get in before the first failure is counted.
+     *
+     * @return empty when the attempt may go on, or how long the address must wait
+     */
+    Optional<Duration> acquireAuthenticationAttempt(String address) {
+        return failuresPerAddress.tryAcquire(address);
     }
 
-    void recordFailure(String address) {
-        failuresPerAddress.recordHit(address);
+    /** Takes back the attempt once the key turned out valid: only failures count against an address. */
+    void authenticationSucceeded(String address) {
+        failuresPerAddress.release(address);
     }
 
     /** @return empty when the request may go on, or how long the client must wait */

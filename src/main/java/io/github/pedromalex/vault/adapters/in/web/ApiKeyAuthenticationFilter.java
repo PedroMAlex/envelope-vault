@@ -60,17 +60,17 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
         // Behind the TLS proxy this is the caller's address, taken from X-Forwarded-For by the container,
         // which trusts that header only from internal addresses (server.forward-headers-strategy).
         String address = request.getRemoteAddr();
-        Optional<Duration> addressBlocked = rateLimits.addressBlockedFor(address);
+        Optional<Duration> addressBlocked = rateLimits.acquireAuthenticationAttempt(address);
         if (addressBlocked.isPresent()) {
             RateLimits.writeTooManyRequests(response, addressBlocked.get());
             return;
         }
         Optional<AuthenticatedClient> client = authenticateClient.authenticate(bearerToken(request));
         if (client.isEmpty()) {
-            rateLimits.recordFailure(address);
             writeUnauthorized(response);
             return;
         }
+        rateLimits.authenticationSucceeded(address);
         Optional<Duration> clientBlocked = rateLimits.acquireForClient(client.get().id());
         if (clientBlocked.isPresent()) {
             RateLimits.writeTooManyRequests(response, clientBlocked.get());

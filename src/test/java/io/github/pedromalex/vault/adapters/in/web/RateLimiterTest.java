@@ -6,6 +6,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class RateLimiterTest {
@@ -44,16 +47,27 @@ class RateLimiterTest {
     }
 
     @Test
-    void recordedHitsBlockTheKeyWithoutBeingRefusedThemselves() {
-        assertThat(limiter.blockedFor("a")).isEmpty();
-        limiter.recordHit("a");
-        limiter.recordHit("a");
-        assertThat(limiter.blockedFor("a")).isEmpty();
-        limiter.recordHit("a");
+    void aReleasedAttemptNoLongerCounts() {
+        limiter.tryAcquire("a");
+        limiter.tryAcquire("a");
+        limiter.tryAcquire("a");
+        limiter.release("a");
 
-        assertThat(limiter.blockedFor("a")).hasValue(Duration.ofMinutes(1));
+        assertThat(limiter.tryAcquire("a")).isEmpty();
+        assertThat(limiter.tryAcquire("a")).isPresent();
+    }
+
+    @Test
+    void releasingAKeyWithNothingCountedChangesNothing() {
+        limiter.release("a");
+        limiter.tryAcquire("b");
         clock.advance(Duration.ofMinutes(1));
-        assertThat(limiter.blockedFor("a")).isEmpty();
+        limiter.release("b");
+
+        assertThat(limiter.tryAcquire("a")).isEmpty();
+        assertThat(limiter.tryAcquire("a")).isEmpty();
+        assertThat(limiter.tryAcquire("a")).isEmpty();
+        assertThat(limiter.tryAcquire("a")).isPresent();
     }
 
     @Test
@@ -63,10 +77,22 @@ class RateLimiterTest {
         limiter.tryAcquire("a");
         clock.advance(Duration.ofSeconds(59));
         limiter.tryAcquire("a");
-        limiter.recordHit("a");
         clock.advance(Duration.ofSeconds(1));
 
         assertThat(limiter.tryAcquire("a")).isEmpty();
+    }
+
+    @Test
+    void parallelAttemptsNeverGetPastTheLimit() throws Exception {
+        RateLimiter shared = new RateLimiter(50, Duration.ofHours(1), clock);
+        AtomicInteger acquired = new AtomicInteger();
+        try (ExecutorService pool = Executors.newFixedThreadPool(16)) {
+            for (int i = 0; i < 1000; i++) {
+                pool.submit(() -> shared.tryAcquire("a").ifPresentOrElse(wait -> { }, acquired::incrementAndGet));
+            }
+        }
+
+        assertThat(acquired).hasValue(50);
     }
 
     @Test
@@ -82,7 +108,7 @@ class RateLimiterTest {
     @Test
     void expiredWindowsAreForgotten() {
         limiter.tryAcquire("a");
-        limiter.recordHit("b");
+        limiter.tryAcquire("b");
         assertThat(limiter.trackedKeys()).isEqualTo(2);
         clock.advance(Duration.ofMinutes(1));
 

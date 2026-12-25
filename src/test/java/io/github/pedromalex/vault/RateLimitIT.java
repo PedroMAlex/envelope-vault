@@ -17,7 +17,7 @@ import org.springframework.test.context.TestPropertySource;
  * T9: authentication failures are limited per address, authenticated requests per client. Small limits and
  * an hour-long window keep the test fast and free of timing. The test talks to the vault the way the TLS proxy
  * does, from a trusted internal address that names the caller in {@code X-Forwarded-For}, so each test can
- * pose as its own caller.
+ * pose as its own caller. A caller that is not a trusted proxy cannot pose as anyone: its header is ignored.
  *
  * <p>The limits differ from the shared context's, so this class gets a Spring context of its own. The admin
  * key that registers the clients counts against the client limit too, so the clients get no policies: listing
@@ -28,7 +28,10 @@ import org.springframework.test.context.TestPropertySource;
         "vault.rate-limit.ip.max-failures=3",
         "vault.rate-limit.ip.window=1h",
         "vault.rate-limit.client.max-requests=20",
-        "vault.rate-limit.client.window=1h"})
+        "vault.rate-limit.client.window=1h",
+        // Only IPv4 loopback plays the trusted proxy here, so a request over IPv6 loopback is an untrusted
+        // caller. A regular expression: the dots match themselves too.
+        "server.tomcat.remoteip.internal-proxies=127.0.0.1"})
 class RateLimitIT {
 
     private static final String TOO_MANY_BODY =
@@ -107,8 +110,31 @@ class RateLimitIT {
         assertThat(get(fresh, address).statusCode()).isEqualTo(200);
     }
 
+    @Test
+    void aCallerThatIsNotATrustedProxyCannotChooseItsAddress() throws Exception {
+        String key = TestClients.register(port, "client").apiKey();
+        for (int i = 0; i < 3; i++) {
+            assertThat(getFromUntrustedCaller(WRONG_KEY, newAddress()).statusCode()).isEqualTo(401);
+        }
+
+        HttpResponse<String> blocked = getFromUntrustedCaller(key, newAddress());
+
+        assertThat(blocked.statusCode()).isEqualTo(429);
+        assertThat(blocked.body()).isEqualTo(TOO_MANY_BODY);
+    }
+
+    /** As the TLS proxy: from IPv4 loopback, the trusted address, naming the caller in X-Forwarded-For. */
     private HttpResponse<String> get(String key, String address) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/secrets"))
+        return send("127.0.0.1", key, address);
+    }
+
+    /** From IPv6 loopback, which is not trusted, with an X-Forwarded-For the caller made up. */
+    private HttpResponse<String> getFromUntrustedCaller(String key, String claimedAddress) throws Exception {
+        return send("[::1]", key, claimedAddress);
+    }
+
+    private HttpResponse<String> send(String host, String key, String address) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://" + host + ":" + port + "/v1/secrets"))
                 .header("Authorization", "Bearer " + key)
                 .header("X-Forwarded-For", address)
                 .GET()
