@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.pedromalex.vault.domain.AuditEvent;
 import io.github.pedromalex.vault.domain.AuditOperation;
 import io.github.pedromalex.vault.domain.AuditOutcome;
-import io.github.pedromalex.vault.domain.SecretNotFoundException;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.util.Optional;
@@ -52,11 +51,11 @@ class SecretAuditTest {
 
     @Test
     void aForbiddenPathIsRecordedAsDeniedWhileTheCallerSeesNotFound() {
-        assertThatThrownBy(() -> read.read(CALLER, FORBIDDEN)).isInstanceOf(SecretNotFoundException.class);
-        assertThatThrownBy(() -> read.read(CALLER, FORBIDDEN, 2)).isInstanceOf(SecretNotFoundException.class);
+        assertThatThrownBy(() -> read.read(CALLER, FORBIDDEN)).isInstanceOf(RecordedRefusal.class);
+        assertThatThrownBy(() -> read.read(CALLER, FORBIDDEN, 2)).isInstanceOf(RecordedRefusal.class);
         assertThatThrownBy(() -> store.store(CALLER, FORBIDDEN, SensitiveValue.ofUtf8("x")))
-                .isInstanceOf(SecretNotFoundException.class);
-        assertThatThrownBy(() -> delete.delete(CALLER, FORBIDDEN)).isInstanceOf(SecretNotFoundException.class);
+                .isInstanceOf(RecordedRefusal.class);
+        assertThatThrownBy(() -> delete.delete(CALLER, FORBIDDEN)).isInstanceOf(RecordedRefusal.class);
 
         assertThat(chain.events()).containsExactly(
                 event(AuditOperation.READ, FORBIDDEN, null, AuditOutcome.DENIED),
@@ -70,9 +69,9 @@ class SecretAuditTest {
     void aMissingSecretIsRecordedAsNotFound() {
         store.store(CALLER, KEY, SensitiveValue.ofUtf8("v1"));
 
-        assertThatThrownBy(() -> read.read(CALLER, MISSING)).isInstanceOf(SecretNotFoundException.class);
-        assertThatThrownBy(() -> read.read(CALLER, KEY, 9)).isInstanceOf(SecretNotFoundException.class);
-        assertThatThrownBy(() -> delete.delete(CALLER, MISSING)).isInstanceOf(SecretNotFoundException.class);
+        assertThatThrownBy(() -> read.read(CALLER, MISSING)).isInstanceOf(RecordedRefusal.class);
+        assertThatThrownBy(() -> read.read(CALLER, KEY, 9)).isInstanceOf(RecordedRefusal.class);
+        assertThatThrownBy(() -> delete.delete(CALLER, MISSING)).isInstanceOf(RecordedRefusal.class);
 
         assertThat(chain.events()).containsExactly(
                 event(AuditOperation.WRITE, KEY, 1, AuditOutcome.ALLOWED),

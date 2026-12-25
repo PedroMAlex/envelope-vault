@@ -17,9 +17,6 @@ create table audit_entry (
     mac          bytea       not null
 );
 
-create index audit_entry_client_id on audit_entry (client_id);
-create index audit_entry_occurred_at on audit_entry (occurred_at);
-
 -- Exactly one row, ever: the last entry of the chain. Every audited operation locks it with
 -- SELECT ... FOR UPDATE in its own transaction, so two operations never link to the same entry.
 -- The MAC is null only while the chain is empty; the application then links to its fixed initial value.
