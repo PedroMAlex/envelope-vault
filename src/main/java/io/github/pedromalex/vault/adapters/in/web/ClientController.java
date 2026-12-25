@@ -43,8 +43,15 @@ public class ClientController {
     record RegisterRequest(String name, String scope) {
     }
 
-    /** The only response that carries a key in clear. */
+    /**
+     * The only response that carries a key in clear. Spring prints response objects at TRACE level, so
+     * {@code toString()} masks the key (T7); Jackson writes the components, not {@code toString()}.
+     */
     record IssuedResponse(String id, String name, String scope, String apiKey) {
+        @Override
+        public String toString() {
+            return "IssuedResponse[id=" + id + ", name=" + name + ", scope=" + scope + ", apiKey=***]";
+        }
     }
 
     @PostMapping("/v1/bootstrap")
