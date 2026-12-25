@@ -8,6 +8,7 @@ import com.google.crypto.tink.TinkJsonProtoKeysetFormat;
 import com.google.crypto.tink.aead.AeadConfig;
 import com.google.crypto.tink.aead.PredefinedAeadParameters;
 import com.google.crypto.tink.mac.MacConfig;
+import com.google.crypto.tink.mac.PredefinedMacParameters;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -59,6 +60,16 @@ public final class TestKeysets {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** A new HMAC_SHA256 keyset with 256-bit tags, as Tink cleartext JSON: what the audit trail uses. */
+    public static String newAuditKeysetJson() {
+        return newKeysetJson(PredefinedMacParameters.HMAC_SHA256_256BITTAG);
+    }
+
+    /** A valid audit keyset file with permission 0400. */
+    public static Path writeAuditKeyset(Path directory, String json) {
+        return writeFile(directory, json, "r--------");
     }
 
     /** A valid master keyset file with permission 0400. */

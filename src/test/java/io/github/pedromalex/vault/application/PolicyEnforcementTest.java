@@ -3,7 +3,6 @@ package io.github.pedromalex.vault.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretSummary;
@@ -18,17 +17,17 @@ import org.junit.jupiter.api.function.Executable;
 /** T4 and T9: a client acts only within its policies, and a forbidden path never reaches the repository. */
 class PolicyEnforcementTest {
 
-    private static final ClientPolicies EVERYTHING_HERE = Fakes.policies("payments/*", "payments-old/*", "hr/*");
-    private static final ClientPolicies PAYMENTS = Fakes.policies("payments/*");
+    private static final AuthenticatedClient EVERYTHING_HERE = Fakes.policies("payments/*", "payments-old/*", "hr/*");
+    private static final AuthenticatedClient PAYMENTS = Fakes.policies("payments/*");
     private static final SecretPath FORBIDDEN = SecretPath.of("hr/salaries");
 
     private final Fakes.Repository repository = new Fakes.Repository();
     private final Fakes.Cipher cipher = new Fakes.Cipher();
     private final Fakes.Wrapper wrapper = new Fakes.Wrapper();
-    private final StoreSecret store = new StoreSecret(repository, cipher, wrapper);
-    private final ReadSecret read = new ReadSecret(repository, cipher, wrapper);
-    private final ListSecrets list = new ListSecrets(repository);
-    private final DeleteSecret delete = new DeleteSecret(repository);
+    private final StoreSecret store = new StoreSecret(repository, cipher, wrapper, Fakes.auditTrail());
+    private final ReadSecret read = new ReadSecret(repository, cipher, wrapper, Fakes.auditTrail());
+    private final ListSecrets list = new ListSecrets(repository, Fakes.auditTrail());
+    private final DeleteSecret delete = new DeleteSecret(repository, Fakes.auditTrail());
 
 
     @BeforeEach
@@ -82,7 +81,7 @@ class PolicyEnforcementTest {
 
     @Test
     void aClientWithoutPoliciesAccessesNothing() {
-        ClientPolicies none = ClientPolicies.none();
+        AuthenticatedClient none = Fakes.policies();
 
         assertDeniedWithoutTouchingTheRepository(() -> read.read(none, SecretPath.of("payments/stripe-key")));
         assertDeniedWithoutTouchingTheRepository(
@@ -118,7 +117,7 @@ class PolicyEnforcementTest {
 
         @Test
         void underAPrefixAboveAPolicyShowsOnlyThePolicyPart() {
-            ClientPolicies narrow = Fakes.policies("hr/team/*");
+            AuthenticatedClient narrow = Fakes.policies("hr/team/*");
             store.store(EVERYTHING_HERE, SecretPath.of("hr/team/alice"), SensitiveValue.ofUtf8("v"));
 
             assertThat(paths(list.list(narrow, Optional.of(SecretPath.of("hr")))))
@@ -134,7 +133,7 @@ class PolicyEnforcementTest {
 
         @Test
         void overlappingPoliciesListEachPathOnce() {
-            ClientPolicies overlapping = Fakes.policies("payments/*", "payments/a/*");
+            AuthenticatedClient overlapping = Fakes.policies("payments/*", "payments/a/*");
 
             assertThat(paths(list.list(overlapping, Optional.empty())))
                     .containsExactly("payments/a/b", "payments/stripe-key");

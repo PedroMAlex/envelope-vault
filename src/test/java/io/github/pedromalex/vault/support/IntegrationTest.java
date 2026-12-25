@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Import;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "vault.rate-limit.ip.max-failures=100000",
         "vault.rate-limit.client.max-requests=100000"})
-@Import({PostgresContainerConfiguration.class, MasterKeysetTestConfiguration.class,
+@Import({PostgresContainerConfiguration.class, MasterKeysetTestConfiguration.class, AuditKeysetTestConfiguration.class,
         BootstrapTokenTestConfiguration.class})
 public @interface IntegrationTest {
 }

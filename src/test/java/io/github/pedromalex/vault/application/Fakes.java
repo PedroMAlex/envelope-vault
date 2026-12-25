@@ -1,6 +1,17 @@
 package io.github.pedromalex.vault.application;
 
+import io.github.pedromalex.vault.domain.ApiKeyHash;
 import io.github.pedromalex.vault.domain.AssociatedData;
+import io.github.pedromalex.vault.domain.AuditChainHead;
+import io.github.pedromalex.vault.domain.AuditChainRepository;
+import io.github.pedromalex.vault.domain.AuditEntry;
+import io.github.pedromalex.vault.domain.AuditEvent;
+import io.github.pedromalex.vault.domain.AuditMac;
+import io.github.pedromalex.vault.domain.AuditMacs;
+import io.github.pedromalex.vault.domain.Client;
+import io.github.pedromalex.vault.domain.ClientId;
+import io.github.pedromalex.vault.domain.ClientName;
+import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
@@ -16,6 +27,11 @@ import io.github.pedromalex.vault.domain.ValueCipher;
 import io.github.pedromalex.vault.domain.VersionConflictException;
 import io.github.pedromalex.vault.domain.WrappedDataKey;
 import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -36,8 +52,76 @@ final class Fakes {
     private Fakes() {
     }
 
-    static ClientPolicies policies(String... policies) {
-        return new ClientPolicies(Arrays.stream(policies).map(PathPolicy::parse).collect(Collectors.toSet()));
+    /** A client with the given path policies, such as {@code "payments/*"}; with none, it reaches nothing. */
+    static AuthenticatedClient policies(String... policies) {
+        Client client = new Client(ClientId.newId(), ClientName.of("fake-client"), ClientScope.CLIENT,
+                new ApiKeyHash(new byte[32]));
+        return new AuthenticatedClient(client,
+                new ClientPolicies(Arrays.stream(policies).map(PathPolicy::parse).collect(Collectors.toSet())));
+    }
+
+    /**
+     * The audit chain in memory, checking the same rule as the database: the head must be locked before an
+     * entry is appended, and the entry must link to it.
+     */
+    static final class AuditChain implements AuditChainRepository {
+
+        final List<AuditEntry> entries = new ArrayList<>();
+        private AuditChainHead head = AuditChainHead.empty();
+        private boolean locked;
+        /** When set, the next append fails as a broken database would. */
+        boolean failNextAppend;
+
+        @Override
+        public AuditChainHead lockHead() {
+            locked = true;
+            return head;
+        }
+
+        @Override
+        public void append(AuditEntry entry) {
+            if (!locked) {
+                throw new IllegalStateException("append without lockHead");
+            }
+            locked = false;
+            if (failNextAppend) {
+                failNextAppend = false;
+                throw new IllegalStateException("simulated audit failure");
+            }
+            if (entry.sequence() != head.sequence() + 1 || !entry.previousMac().equals(head.mac())) {
+                throw new IllegalStateException("the entry does not link to the head");
+            }
+            entries.add(entry);
+            head = new AuditChainHead(entry.sequence(), entry.mac());
+        }
+
+        List<AuditEvent> events() {
+            return entries.stream().map(AuditEntry::event).toList();
+        }
+    }
+
+    /** A stand-in MAC: SHA-256 of the input with a fixed prefix, deterministic and good enough to link entries. */
+    static final class Macs implements AuditMacs {
+
+        @Override
+        public AuditMac compute(byte[] input) {
+            try {
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                digest.update("fake-audit-key".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                return new AuditMac(digest.digest(input));
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** A trail on a chain of its own, for tests that do not look at the entries. */
+    static AuditTrail auditTrail() {
+        return auditTrail(new AuditChain());
+    }
+
+    static AuditTrail auditTrail(AuditChain chain) {
+        return new AuditTrail(chain, new Macs(), Clock.fixed(Instant.parse("2027-01-11T10:00:00Z"), ZoneOffset.UTC));
     }
 
     static final class Repository implements SecretRepository {

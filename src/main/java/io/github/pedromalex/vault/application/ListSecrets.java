@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.application;
 
+import io.github.pedromalex.vault.domain.AuditOperation;
 import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SecretPath;
@@ -16,16 +17,27 @@ import java.util.TreeMap;
  *
  * <p>The repository is asked only about the areas the policies open, narrowed by the requested prefix, so a
  * listing under a forbidden prefix never reaches the database and comes back empty (T9).
+ *
+ * <p>Every listing is recorded in the audit trail with the requested prefix (T6). It is never denied: what
+ * the caller may not see is left out, not refused.
  */
 public class ListSecrets {
 
     private final SecretRepository repository;
+    private final AuditTrail audit;
 
-    public ListSecrets(SecretRepository repository) {
+    public ListSecrets(SecretRepository repository, AuditTrail audit) {
         this.repository = repository;
+        this.audit = audit;
     }
 
-    public List<SecretSummary> list(ClientPolicies caller, Optional<SecretPath> prefix) {
+    public List<SecretSummary> list(AuthenticatedClient caller, Optional<SecretPath> prefix) {
+        List<SecretSummary> found = permitted(caller.policies(), prefix);
+        SecretAccess.allowed(audit, caller, AuditOperation.LIST, prefix.orElse(null), null);
+        return found;
+    }
+
+    private List<SecretSummary> permitted(ClientPolicies caller, Optional<SecretPath> prefix) {
         // Keyed by path so overlapping policies list a path once. Merging several areas means sorting here,
         // by code point; paths are ASCII, so that is plain byte order whatever the database collation is.
         Map<String, SecretSummary> permitted = new TreeMap<>();

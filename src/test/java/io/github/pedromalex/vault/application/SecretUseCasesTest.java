@@ -7,7 +7,6 @@ import io.github.pedromalex.vault.domain.AssociatedData;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
-import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretVersion;
 import io.github.pedromalex.vault.domain.SensitiveValue;
@@ -17,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 class SecretUseCasesTest {
 
-    private static final ClientPolicies CALLER = Fakes.policies("payments/*");
+    private static final AuthenticatedClient CALLER = Fakes.policies("payments/*");
 
     private static final SecretPath PATH = SecretPath.of("payments/stripe-key");
     private static final SensitiveValue VALUE = SensitiveValue.ofUtf8("example-only-value");
@@ -25,8 +24,8 @@ class SecretUseCasesTest {
     private final Fakes.Repository repository = new Fakes.Repository();
     private final Fakes.Cipher cipher = new Fakes.Cipher();
     private final Fakes.Wrapper wrapper = new Fakes.Wrapper();
-    private final StoreSecret store = new StoreSecret(repository, cipher, wrapper);
-    private final ReadSecret read = new ReadSecret(repository, cipher, wrapper);
+    private final StoreSecret store = new StoreSecret(repository, cipher, wrapper, Fakes.auditTrail());
+    private final ReadSecret read = new ReadSecret(repository, cipher, wrapper, Fakes.auditTrail());
 
     private static SensitiveValue value(String text) {
         return SensitiveValue.ofUtf8(text);
