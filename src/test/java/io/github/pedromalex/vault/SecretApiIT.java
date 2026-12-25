@@ -37,7 +37,7 @@ class SecretApiIT {
 
     @BeforeEach
     void issueAClientKey() throws Exception {
-        clientKey = TestClients.register(port, "client").apiKey();
+        clientKey = TestClients.register(port, "client", "it/*").apiKey();
     }
 
     @Test
@@ -259,7 +259,7 @@ class SecretApiIT {
 
     @Test
     void listsPathsAndVersionsUnderAPrefixWithoutValues() throws Exception {
-        String root = "lst-" + UUID.randomUUID();
+        String root = "it/lst-" + UUID.randomUUID();
         put(root + "/payments/stripe-key", "{\"value\": \"value-one\"}");
         put(root + "/payments/stripe-key", "{\"value\": \"value-two\"}");
         put(root + "/payments-old/root", "{\"value\": \"value-three\"}");
@@ -274,7 +274,7 @@ class SecretApiIT {
 
     @Test
     void anUnderscoreInThePrefixIsNotAWildcard() throws Exception {
-        String root = "lst-" + UUID.randomUUID();
+        String root = "it/lst-" + UUID.randomUUID();
         put(root + "/team_1/key", "{\"value\": \"v\"}");
         put(root + "/teamX1/key", "{\"value\": \"v\"}");
 
@@ -284,7 +284,7 @@ class SecretApiIT {
     }
 
     @Test
-    void listingWithoutAPrefixIncludesEverySecret() throws Exception {
+    void listingWithoutAPrefixIncludesEverySecretWithinThePolicies() throws Exception {
         String path = uniquePath();
         put(path, "{\"value\": \"v\"}");
 

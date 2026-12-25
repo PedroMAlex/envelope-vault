@@ -1,10 +1,12 @@
 package io.github.pedromalex.vault.application;
 
 import io.github.pedromalex.vault.domain.AssociatedData;
+import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretId;
+import io.github.pedromalex.vault.domain.SecretNotFoundException;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
 import io.github.pedromalex.vault.domain.SecretVersion;
@@ -43,9 +45,12 @@ public class StoreSecret {
      * Two writers on the same path race for the same version number; the loser retries once against
      * the version the winner created.
      *
+     * @throws SecretNotFoundException if the path is outside the caller's policies: a forbidden write
+     *     answers like a forbidden read, and nothing is stored (T4, T9)
      * @throws VersionConflictException if the retry also lost the race
      */
-    public Stored store(SecretPath path, SensitiveValue value) {
+    public Stored store(ClientPolicies caller, SecretPath path, SensitiveValue value) {
+        SecretAccess.requirePermitted(caller, path);
         try {
             return storeNextVersion(path, value);
         } catch (SecretAlreadyExistsException | VersionConflictException lostTheRace) {

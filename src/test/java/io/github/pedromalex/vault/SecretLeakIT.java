@@ -59,7 +59,7 @@ class SecretLeakIT {
 
     @BeforeEach
     void logEverythingTheVaultAndSpringWebSay() throws Exception {
-        apiKey = TestClients.register(port, "client").apiKey();
+        apiKey = TestClients.register(port, "client", "leak/*").apiKey();
         VERBOSE_LOGGERS.forEach(name -> loggingSystem.setLogLevel(name, LogLevel.TRACE));
     }
 

@@ -1,13 +1,16 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
 import io.github.pedromalex.vault.application.BootstrapAdmin;
+import io.github.pedromalex.vault.application.GrantPolicy;
 import io.github.pedromalex.vault.application.IssuedClient;
 import io.github.pedromalex.vault.application.RegisterClient;
+import io.github.pedromalex.vault.application.RemovePolicy;
 import io.github.pedromalex.vault.application.RevokeClient;
 import io.github.pedromalex.vault.domain.BootstrapRefusedException;
 import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientName;
 import io.github.pedromalex.vault.domain.ClientScope;
+import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -17,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -26,6 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
  * Clients and their API keys. {@code POST /v1/bootstrap} turns the one-time token into the first admin;
  * {@code POST /v1/admin/clients} registers a client. Both return the new key once, never again.
  * {@code DELETE /v1/admin/clients/{id}/key} revokes a client's key from the next request on.
+ * {@code PUT /v1/admin/clients/{id}/policies/payments/*} grants a path policy and {@code DELETE} on the same
+ * route removes it, both from the client's next request on (T4).
  *
  * <p>The admin routes need a key with the {@code admin} scope; the bootstrap has its own one-time token.
  */
@@ -37,11 +43,16 @@ public class ClientController {
     private final BootstrapAdmin bootstrapAdmin;
     private final RegisterClient registerClient;
     private final RevokeClient revokeClient;
+    private final GrantPolicy grantPolicy;
+    private final RemovePolicy removePolicy;
 
-    public ClientController(BootstrapAdmin bootstrapAdmin, RegisterClient registerClient, RevokeClient revokeClient) {
+    public ClientController(BootstrapAdmin bootstrapAdmin, RegisterClient registerClient, RevokeClient revokeClient,
+            GrantPolicy grantPolicy, RemovePolicy removePolicy) {
         this.bootstrapAdmin = bootstrapAdmin;
         this.registerClient = registerClient;
         this.revokeClient = revokeClient;
+        this.grantPolicy = grantPolicy;
+        this.removePolicy = removePolicy;
     }
 
     record BootstrapRequest(String name) {
@@ -87,6 +98,26 @@ public class ClientController {
     @RequiresScope(ClientScope.ADMIN)
     void revoke(@PathVariable UUID id) {
         revokeClient.revoke(new ClientId(id));
+    }
+
+    /** Granting a policy the client already has changes nothing, so a retried request is harmless. */
+    @PutMapping("/v1/admin/clients/{id}/policies/{*policy}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @RequiresScope(ClientScope.ADMIN)
+    void grantPolicy(@PathVariable UUID id, @PathVariable String policy) {
+        grantPolicy.grant(new ClientId(id), toPathPolicy(policy));
+    }
+
+    @DeleteMapping("/v1/admin/clients/{id}/policies/{*policy}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @RequiresScope(ClientScope.ADMIN)
+    void removePolicy(@PathVariable UUID id, @PathVariable String policy) {
+        removePolicy.remove(new ClientId(id), toPathPolicy(policy));
+    }
+
+    /** The {@code {*policy}} capture keeps the leading slash of the remaining path. */
+    private static PathPolicy toPathPolicy(String captured) {
+        return PathPolicy.parse(captured.startsWith("/") ? captured.substring(1) : captured);
     }
 
     private static ClientName name(String raw) {

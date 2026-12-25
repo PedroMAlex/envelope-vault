@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
+import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretSummary;
 import io.github.pedromalex.vault.domain.SensitiveValue;
@@ -13,6 +14,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ListAndDeleteSecretsTest {
+
+    private static final ClientPolicies CALLER = Fakes.policies("payments/*", "payments-old/*", "hr/*", "nothing/*");
 
     private final Fakes.Repository repository = new Fakes.Repository();
     private final Fakes.Cipher cipher = new Fakes.Cipher();
@@ -31,43 +34,43 @@ class ListAndDeleteSecretsTest {
     }
 
     private void store(SecretPath path, String value) {
-        store.store(path, SensitiveValue.ofUtf8(value));
+        store.store(CALLER, path, SensitiveValue.ofUtf8(value));
     }
 
     @Test
     void listsPathsAndVersionNumbersUnderAPrefix() {
-        List<SecretSummary> listed = list.list(Optional.of(SecretPath.of("payments")));
+        List<SecretSummary> listed = list.list(CALLER, Optional.of(SecretPath.of("payments")));
 
         assertThat(listed).containsExactly(new SecretSummary(SecretPath.of("payments/stripe-key"), List.of(1, 2)));
     }
 
     @Test
     void listsEverythingWithoutAPrefix() {
-        assertThat(list.list(Optional.empty())).extracting(summary -> summary.path().value())
+        assertThat(list.list(CALLER, Optional.empty())).extracting(summary -> summary.path().value())
                 .containsExactly("hr/salaries", "payments-old/root", "payments/stripe-key");
     }
 
     @Test
     void deletingRemovesEveryVersion() {
-        delete.delete(SecretPath.of("payments/stripe-key"));
+        delete.delete(CALLER, SecretPath.of("payments/stripe-key"));
 
-        assertThatThrownBy(() -> read.read(SecretPath.of("payments/stripe-key")))
+        assertThatThrownBy(() -> read.read(CALLER, SecretPath.of("payments/stripe-key")))
                 .isInstanceOf(SecretNotFoundException.class);
-        assertThatThrownBy(() -> read.read(SecretPath.of("payments/stripe-key"), 1))
+        assertThatThrownBy(() -> read.read(CALLER, SecretPath.of("payments/stripe-key"), 1))
                 .isInstanceOf(SecretNotFoundException.class);
-        assertThat(list.list(Optional.of(SecretPath.of("payments")))).isEmpty();
+        assertThat(list.list(CALLER, Optional.of(SecretPath.of("payments")))).isEmpty();
     }
 
     @Test
     void deletingAMissingSecretIsNotFound() {
-        assertThatThrownBy(() -> delete.delete(SecretPath.of("nothing/here")))
+        assertThatThrownBy(() -> delete.delete(CALLER, SecretPath.of("nothing/here")))
                 .isInstanceOf(SecretNotFoundException.class);
     }
 
     @Test
     void storingAgainAfterDeleteStartsANewSecretAtVersionOne() {
-        delete.delete(SecretPath.of("hr/salaries"));
+        delete.delete(CALLER, SecretPath.of("hr/salaries"));
 
-        assertThat(store.store(SecretPath.of("hr/salaries"), SensitiveValue.ofUtf8("e")).version()).isEqualTo(1);
+        assertThat(store.store(CALLER, SecretPath.of("hr/salaries"), SensitiveValue.ofUtf8("e")).version()).isEqualTo(1);
     }
 }

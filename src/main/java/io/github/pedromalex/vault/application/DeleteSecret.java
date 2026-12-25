@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.application;
 
+import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
@@ -16,8 +17,9 @@ public class DeleteSecret {
         this.repository = repository;
     }
 
-    /** @throws SecretNotFoundException if no secret lives at the path */
-    public void delete(SecretPath path) {
+    /** @throws SecretNotFoundException if no secret lives at the path, or it is outside the caller's policies */
+    public void delete(ClientPolicies caller, SecretPath path) {
+        SecretAccess.requirePermitted(caller, path);
         if (!repository.delete(path)) {
             throw new SecretNotFoundException();
         }

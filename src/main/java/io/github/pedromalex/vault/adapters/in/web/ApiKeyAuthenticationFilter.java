@@ -1,7 +1,7 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
 import io.github.pedromalex.vault.application.AuthenticateClient;
-import io.github.pedromalex.vault.domain.Client;
+import io.github.pedromalex.vault.application.AuthenticatedClient;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,7 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Requires {@code Authorization: Bearer evk_…} on every request except health and the bootstrap (T4), and
- * puts the authenticated client on the request for {@link ScopeInterceptor}. It runs before anything reads
+ * puts the authenticated client, with its policies, on the request for {@link ScopeInterceptor} and the controllers. It runs before anything reads
  * the body, so a caller without a valid key gets nothing but the fixed 401.
  *
  * <p>Missing, malformed, unknown and revoked keys get the same answer, so a caller cannot learn which keys
@@ -29,7 +29,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
-    static final String CLIENT_ATTRIBUTE = ApiKeyAuthenticationFilter.class.getName() + ".client";
+    /** A literal, not built from the class name, so that {@code @RequestAttribute} can use it. */
+    static final String CLIENT_ATTRIBUTE = "io.github.pedromalex.vault.authenticatedClient";
     static final String UNAUTHORIZED_BODY = "{\"error\":\"unauthorized\",\"message\":\"a valid API key is required\"}";
 
     /** Exact paths, after the container normalised them. The bootstrap is guarded by its own one-time token. */
@@ -49,7 +50,7 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        Optional<Client> client = authenticateClient.authenticate(bearerToken(request));
+        Optional<AuthenticatedClient> client = authenticateClient.authenticate(bearerToken(request));
         if (client.isEmpty()) {
             writeUnauthorized(response);
             return;

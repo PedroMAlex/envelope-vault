@@ -32,8 +32,11 @@ public final class TestClients {
         return find(API_KEY, TestBootstrap.firstBootstrap(port).body());
     }
 
-    /** Registers a new client with a unique name and the given scope ("client" or "admin"). */
-    public static Issued register(int port, String scope) throws Exception {
+    /**
+     * Registers a new client with a unique name and the given scope ("client" or "admin"), then grants it each
+     * policy, such as {@code "it/*"}. A client without policies reaches no secret.
+     */
+    public static Issued register(int port, String scope, String... policies) throws Exception {
         String name = "it-" + UUID.randomUUID().toString().substring(0, 8);
         HttpResponse<String> response = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/admin/clients"))
@@ -46,7 +49,25 @@ public final class TestClients {
         if (response.statusCode() != 201) {
             throw new IllegalStateException("registering a test client answered " + response.statusCode());
         }
-        return new Issued(find(ID, response.body()), find(API_KEY, response.body()));
+        Issued issued = new Issued(find(ID, response.body()), find(API_KEY, response.body()));
+        for (String policy : policies) {
+            grant(port, issued.id(), policy);
+        }
+        return issued;
+    }
+
+    /** Grants a path policy through the admin API. */
+    public static void grant(int port, String clientId, String policy) throws Exception {
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(
+                                "http://localhost:" + port + "/v1/admin/clients/" + clientId + "/policies/" + policy))
+                        .header("Authorization", "Bearer " + adminKey(port))
+                        .PUT(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 204) {
+            throw new IllegalStateException("granting a test policy answered " + response.statusCode());
+        }
     }
 
     private static String find(Pattern pattern, String body) {

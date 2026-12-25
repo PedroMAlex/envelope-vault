@@ -7,8 +7,13 @@ import io.github.pedromalex.vault.domain.Client;
 import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientName;
 import io.github.pedromalex.vault.domain.ClientNameTakenException;
+import io.github.pedromalex.vault.domain.ClientNotFoundException;
+import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.ClientRepository;
+import io.github.pedromalex.vault.domain.PathPolicy;
+import io.github.pedromalex.vault.domain.PolicyRepository;
 import io.github.pedromalex.vault.domain.SensitiveValue;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -56,6 +61,34 @@ final class ClientFakes {
                 revoked.add(id);
             }
             return exists;
+        }
+    }
+
+    static final class Policies implements PolicyRepository {
+
+        private final Repository clients;
+        final Map<ClientId, Set<PathPolicy>> granted = new HashMap<>();
+
+        Policies(Repository clients) {
+            this.clients = clients;
+        }
+
+        @Override
+        public void grant(ClientId client, PathPolicy policy) {
+            if (clients.clients.values().stream().noneMatch(existing -> existing.id().equals(client))) {
+                throw new ClientNotFoundException();
+            }
+            granted.computeIfAbsent(client, id -> new HashSet<>()).add(policy);
+        }
+
+        @Override
+        public boolean remove(ClientId client, PathPolicy policy) {
+            return granted.getOrDefault(client, Set.of()).contains(policy) && granted.get(client).remove(policy);
+        }
+
+        @Override
+        public ClientPolicies findByClient(ClientId client) {
+            return new ClientPolicies(granted.getOrDefault(client, Set.of()));
         }
     }
 

@@ -2,12 +2,16 @@ package io.github.pedromalex.vault.config;
 
 import io.github.pedromalex.vault.adapters.out.keys.FileBootstrapToken;
 import io.github.pedromalex.vault.adapters.out.persistence.JdbcClientRepository;
+import io.github.pedromalex.vault.adapters.out.persistence.JdbcPolicyRepository;
 import io.github.pedromalex.vault.application.AuthenticateClient;
 import io.github.pedromalex.vault.application.BootstrapAdmin;
+import io.github.pedromalex.vault.application.GrantPolicy;
 import io.github.pedromalex.vault.application.RegisterClient;
+import io.github.pedromalex.vault.application.RemovePolicy;
 import io.github.pedromalex.vault.application.RevokeClient;
 import io.github.pedromalex.vault.domain.BootstrapToken;
 import io.github.pedromalex.vault.domain.ClientRepository;
+import io.github.pedromalex.vault.domain.PolicyRepository;
 import java.security.SecureRandom;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -15,7 +19,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Wires client registration, authentication, revocation and the bootstrap. The token file is read while the application starts,
+ * Wires client registration, authentication, revocation, path policies and the bootstrap. The token file is read while the application starts,
  * so an unsafe file stops the startup (ADR-0002, fail closed).
  */
 @Configuration(proxyBeanMethods = false)
@@ -29,6 +33,11 @@ public class ClientsConfiguration {
     @Bean
     ClientRepository clientRepository(JdbcClient jdbc) {
         return new JdbcClientRepository(jdbc);
+    }
+
+    @Bean
+    PolicyRepository policyRepository(JdbcClient jdbc) {
+        return new JdbcPolicyRepository(jdbc);
     }
 
     @Bean
@@ -47,8 +56,18 @@ public class ClientsConfiguration {
     }
 
     @Bean
-    AuthenticateClient authenticateClient(ClientRepository repository) {
-        return new AuthenticateClient(repository);
+    AuthenticateClient authenticateClient(ClientRepository repository, PolicyRepository policies) {
+        return new AuthenticateClient(repository, policies);
+    }
+
+    @Bean
+    GrantPolicy grantPolicy(PolicyRepository policies) {
+        return new GrantPolicy(policies);
+    }
+
+    @Bean
+    RemovePolicy removePolicy(PolicyRepository policies) {
+        return new RemovePolicy(policies);
     }
 
     @Bean

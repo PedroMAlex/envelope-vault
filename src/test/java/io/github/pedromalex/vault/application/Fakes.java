@@ -1,8 +1,10 @@
 package io.github.pedromalex.vault.application;
 
 import io.github.pedromalex.vault.domain.AssociatedData;
+import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
+import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
 import io.github.pedromalex.vault.domain.SecretPath;
@@ -23,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * In-memory stand-ins for the domain ports. The crypto fakes keep the one property the use cases
@@ -33,14 +36,21 @@ final class Fakes {
     private Fakes() {
     }
 
+    static ClientPolicies policies(String... policies) {
+        return new ClientPolicies(Arrays.stream(policies).map(PathPolicy::parse).collect(Collectors.toSet()));
+    }
+
     static final class Repository implements SecretRepository {
 
         final Map<SecretPath, TreeMap<Integer, SecretVersion>> versions = new HashMap<>();
         /** How many of the next addVersion calls fail as if another writer took the version first. */
         int conflictsToSimulate;
+        /** Every call through the port, so a test can prove a denied request never reached storage. */
+        int calls;
 
         @Override
         public void createFirstVersion(SecretVersion version) {
+            calls++;
             if (versions.containsKey(version.path())) {
                 throw new SecretAlreadyExistsException();
             }
@@ -49,6 +59,7 @@ final class Fakes {
 
         @Override
         public void addVersion(SecretVersion version, int retained) {
+            calls++;
             if (conflictsToSimulate > 0) {
                 conflictsToSimulate--;
                 throw new VersionConflictException();
@@ -63,16 +74,19 @@ final class Fakes {
 
         @Override
         public Optional<SecretVersion> findLatest(SecretPath path) {
+            calls++;
             return Optional.ofNullable(versions.get(path)).map(all -> all.lastEntry().getValue());
         }
 
         @Override
         public Optional<SecretVersion> findVersion(SecretPath path, int version) {
+            calls++;
             return Optional.ofNullable(versions.get(path)).map(all -> all.get(version));
         }
 
         @Override
         public List<SecretSummary> list(Optional<SecretPath> prefix) {
+            calls++;
             return versions.entrySet().stream()
                     .filter(entry -> prefix.map(entry.getKey()::isWithin).orElse(true))
                     .sorted(Map.Entry.comparingByKey(Comparator.comparing(SecretPath::value)))
@@ -82,6 +96,7 @@ final class Fakes {
 
         @Override
         public boolean delete(SecretPath path) {
+            calls++;
             return versions.remove(path) != null;
         }
 
