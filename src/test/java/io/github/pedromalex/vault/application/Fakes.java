@@ -19,6 +19,8 @@ import io.github.pedromalex.vault.domain.DataKeyWrapper;
 import io.github.pedromalex.vault.domain.MasterKeyRotation;
 import io.github.pedromalex.vault.domain.MasterKeyRotationRepository;
 import io.github.pedromalex.vault.domain.PathPolicy;
+import io.github.pedromalex.vault.domain.RetiredMasterKey;
+import io.github.pedromalex.vault.domain.RetiredMasterKeyRepository;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
 import io.github.pedromalex.vault.domain.SecretPath;
@@ -35,7 +37,9 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -339,6 +343,10 @@ final class Fakes {
         /** The key new data keys are wrapped by; a test changes it as an operator promotes a new KEK key. */
         int primaryKeyId = KEK_KEY_ID;
 
+        /** The keys the keyset holds besides the primary; a test removes one as the operator destroys it. */
+        final Set<Integer> keyIds = new HashSet<>(Set.of(KEK_KEY_ID));
+        final Set<Integer> disabledKeyIds = new HashSet<>();
+
         private record Wrapped(byte[] key, byte[] aad) {
         }
 
@@ -358,7 +366,25 @@ final class Fakes {
         }
 
         @Override
+        public Set<Integer> keyIds() {
+            Set<Integer> all = new HashSet<>(keyIds);
+            all.add(primaryKeyId);
+            return all;
+        }
+
+        @Override
+        public void disable(int keyId) {
+            if (keyId == primaryKeyId) {
+                throw new IllegalArgumentException("the primary key cannot be disabled");
+            }
+            disabledKeyIds.add(keyId);
+        }
+
+        @Override
         public DataKey unwrap(WrappedDataKey key, AssociatedData aad) {
+            if (disabledKeyIds.contains(key.kekKeyId())) {
+                throw new SecretIntegrityException("fake unwrap with a disabled key", null);
+            }
             Wrapped entry = wrapped.get(Arrays.toString(key.bytes()));
             if (entry == null || !Arrays.equals(entry.aad(), aad.bytes())) {
                 throw new SecretIntegrityException("fake unwrap failed", null);
@@ -387,6 +413,52 @@ final class Fakes {
         @Override
         public void save(MasterKeyRotation rotation) {
             latest = rotation;
+        }
+    }
+
+    /** The retired KEK keys in memory, by key id. */
+    static final class RetiredMasterKeys implements RetiredMasterKeyRepository {
+
+        final Map<Integer, RetiredMasterKey> keys = new TreeMap<>();
+
+        @Override
+        public List<RetiredMasterKey> findAll() {
+            return List.copyOf(keys.values());
+        }
+
+        @Override
+        public void save(RetiredMasterKey key) {
+            keys.put(key.keyId(), key);
+        }
+
+        @Override
+        public void delete(int keyId) {
+            keys.remove(keyId);
+        }
+    }
+
+    /** A clock a test moves forward by hand, starting at the fixed time of the fake audit trail. */
+    static final class MutableClock extends Clock {
+
+        private Instant now = fixedClock().instant();
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException();
         }
     }
 

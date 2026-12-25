@@ -58,6 +58,9 @@ class MasterKeyRotationIT {
     private static final int SECRETS = 7;
     private static final int BATCH_SIZE = 3;
 
+    /** The keyset with the old key and the new primary, kept from one ordered test to the next. */
+    private static Path twoKeys;
+
     private final HttpClient http = HttpClient.newHttpClient();
 
     @LocalServerPort
@@ -97,7 +100,7 @@ class MasterKeyRotationIT {
         Map<String, String> ciphertexts = column("ciphertext");
         Map<String, String> wrappedKeys = column("wrapped_dek");
         int oldKey = jdbc.sql("select distinct kek_key_id from secret_version").query(Integer.class).single();
-        Path twoKeys = keysetWithNewPrimary();
+        twoKeys = keysetWithNewPrimary();
 
         // The operator restarted the vault on the keyset with the new primary; an admin starts the rotation.
         int newKey;
@@ -144,6 +147,46 @@ class MasterKeyRotationIT {
                 tuple("START_KEK_ROTATION", adminId()), tuple("FINISH_KEK_ROTATION", adminId()));
     }
 
+    @Test
+    @Order(3)
+    void theOldKeyIsDisabledOnceUnreferencedAndItsDestructionRecordedWhenTheKeysetLosesIt() throws Exception {
+        String admin = TestClients.adminKey(port);
+        int oldKey;
+        try (ConfigurableApplicationContext vault = startVault(twoKeys, "100ms")) {
+            int vaultPort = portOf(vault);
+            Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
+            Map<String, Object> retired = onlyRetiredKey(progress(vaultPort, admin));
+            while (!"disabled".equals(retired.get("stage")) && Instant.now().isBefore(deadline)) {
+                Thread.sleep(100);
+                retired = onlyRetiredKey(progress(vaultPort, admin));
+            }
+            oldKey = number(retired.get("keyId"));
+
+            assertThat(retired).containsEntry("stage", "disabled").containsEntry("destroyedAt", null);
+            Instant disabledAt = Instant.parse((String) retired.get("disabledAt"));
+            assertThat(Instant.parse((String) retired.get("destroyableAt"))).isEqualTo(disabledAt.plus(Duration.ofDays(7)));
+        }
+
+        // The operator removes the old key from the keyset file and restarts the vault.
+        Path newKeyOnly = TestKeysets.writeFile(twoKeys.getParent(),
+                TestKeysets.without(Files.readString(twoKeys, StandardCharsets.UTF_8), oldKey), "r--------");
+        newKeyOnly.toFile().deleteOnExit();
+        try (ConfigurableApplicationContext vault = startVault(newKeyOnly, "1h")) {
+            Map<String, Object> retired = onlyRetiredKey(progress(portOf(vault), admin));
+            assertThat(retired).containsEntry("keyId", oldKey).containsEntry("stage", "destroyed");
+            assertThat(retired.get("destroyedAt")).isNotNull();
+        }
+        assertThat(retirementEntries()).containsExactly(
+                tuple("DISABLE_KEK_KEY", adminId()), tuple("DESTROY_KEK_KEY", adminId()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> onlyRetiredKey(Map<String, Object> progress) {
+        List<Map<String, Object>> retired = (List<Map<String, Object>>) progress.get("retiredKeys");
+        assertThat(retired).hasSize(1);
+        return retired.getFirst();
+    }
+
     private ConfigurableApplicationContext startVault(Path keyset, String pollInterval) {
         return AnotherVault.start(dataSource, environment, Map.of(
                 "VAULT_MASTER_KEYSET_PATH", keyset.toString(),
@@ -179,10 +222,16 @@ class MasterKeyRotationIT {
     }
 
     private List<Tuple> rotationEntries() {
-        return jdbc.sql("""
-                select operation, client_id from audit_entry
-                where operation in ('START_KEK_ROTATION', 'FINISH_KEK_ROTATION') order by sequence
-                """)
+        return entries("'START_KEK_ROTATION', 'FINISH_KEK_ROTATION'");
+    }
+
+    private List<Tuple> retirementEntries() {
+        return entries("'DISABLE_KEK_KEY', 'DESTROY_KEK_KEY'");
+    }
+
+    private List<Tuple> entries(String operations) {
+        return jdbc.sql("select operation, client_id from audit_entry where operation in (" + operations
+                        + ") order by sequence")
                 .query((row, n) -> tuple(row.getString("operation"), row.getObject("client_id", UUID.class).toString()))
                 .list();
     }

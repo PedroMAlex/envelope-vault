@@ -70,6 +70,27 @@ public final class TestKeysets {
         }
     }
 
+    /**
+     * The keyset without the given key, as Tink cleartext JSON: what the operator's script leaves once a retired key
+     * may be destroyed (ADR-0002).
+     */
+    public static String without(String keysetJson, int keyId) {
+        try {
+            KeysetHandle current = TinkJsonProtoKeysetFormat.parseKeyset(keysetJson, RegistryConfiguration.get(),
+                    InsecureSecretKeyAccess.get());
+            KeysetHandle.Builder builder = KeysetHandle.newBuilder(current);
+            for (int i = current.size() - 1; i >= 0; i--) {
+                if (current.getAt(i).getId() == keyId) {
+                    builder.deleteAt(i);
+                }
+            }
+            return TinkJsonProtoKeysetFormat.serializeKeyset(builder.build(), RegistryConfiguration.get(),
+                    InsecureSecretKeyAccess.get());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Writes the content to a new file in the directory with the given POSIX permissions, e.g. "r--------". */
     public static Path writeFile(Path directory, String content, String permissions) {
         try {

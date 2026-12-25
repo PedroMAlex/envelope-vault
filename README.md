@@ -161,6 +161,28 @@ curl -s -X DELETE http://localhost:8080/v1/admin/clients/$CLIENT_ID/key \
   -H "Authorization: Bearer $ADMIN_KEY"
 ```
 
+### Rotação da chave mestra
+
+O operador adiciona uma chave nova ao keyset, promove-a a primária e reinicia o cofre. Depois, um admin
+inicia a rotação e acompanha o progresso (ADR-0002, T3):
+
+```bash
+curl -s -X POST http://localhost:8080/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY"
+curl -s http://localhost:8080/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY"
+```
+
+Em `retiredKeys`, cada chave antiga passa por `retiring`, `disabled`, `destroyable` e `destroyed`. Quando
+nenhuma versão a referencia mais, o cofre a desabilita. A destruição é liberada depois da carência
+(`vault.kek-rotation.destruction-grace`, padrão de 7 dias). O cofre nunca escreve o keyset, então quem tira a
+chave do arquivo é o operador, com um script que recusa enquanto o cofre não disser `destroyable`:
+
+```bash
+VAULT_URL=http://localhost:8080 VAULT_ADMIN_API_KEY="$ADMIN_KEY" ./scripts/destroy-master-key.sh <key-id>
+```
+
+No reinício seguinte, o cofre vê que a chave sumiu e registra a destruição. Desabilitar e destruir entram na
+trilha de auditoria.
+
 As regras da ADR-0003 ficam em `src/test/java/.../architecture/`. Cada regra tem um fixture que a
 viola de propósito, e o teste exige que ela reprove: uma regra que não pega nada não passa.
 

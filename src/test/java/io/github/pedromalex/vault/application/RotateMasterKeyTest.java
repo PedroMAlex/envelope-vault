@@ -35,6 +35,7 @@ class RotateMasterKeyTest {
     private final Fakes.AuditChain chain = new Fakes.AuditChain();
     private final AuditTrail audit = Fakes.auditTrail(chain);
     private final Fakes.MasterKeyRotations rotations = new Fakes.MasterKeyRotations();
+    private final Fakes.RetiredMasterKeys retiredKeys = new Fakes.RetiredMasterKeys();
     private final StoreSecret store = new StoreSecret(secrets, cipher, wrapper, audit);
     private final ReadSecret read = new ReadSecret(secrets, cipher, wrapper, audit);
     private final RotateMasterKey rotate = rotation();
@@ -230,7 +231,8 @@ class RotateMasterKeyTest {
     }
 
     private RotateMasterKey rotation() {
-        return new RotateMasterKey(rotations, secrets, wrapper, audit, Fakes.fixedClock(), BATCH_SIZE);
+        return new RotateMasterKey(rotations, retiredKeys, secrets, wrapper, audit, Fakes.fixedClock(),
+                BATCH_SIZE, java.time.Duration.ofDays(7));
     }
 
     private void storeSecrets(int count) {

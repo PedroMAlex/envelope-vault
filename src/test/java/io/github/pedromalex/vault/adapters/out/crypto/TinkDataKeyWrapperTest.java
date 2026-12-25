@@ -11,6 +11,7 @@ import io.github.pedromalex.vault.domain.SecretId;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
 import io.github.pedromalex.vault.domain.WrappedDataKey;
 import io.github.pedromalex.vault.support.TestKeysets;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,46 @@ class TinkDataKeyWrapperTest {
 
             assertThatThrownBy(() -> otherVault.unwrap(wrapped, AAD)).isInstanceOf(SecretIntegrityException.class);
         }
+    }
+
+    @Test
+    void aDisabledKeyNoLongerUnwrapsWhileThePrimaryKeepsWorking() throws Exception {
+        TinkDataKeyWrapper rotated = new TinkDataKeyWrapper(keysetWithNewPrimary());
+        try (DataKey old = cipher.newDataKey(); DataKey fresh = cipher.newDataKey()) {
+            WrappedDataKey wrappedByOld = wrapper.wrap(old, AAD);
+            WrappedDataKey wrappedByNew = rotated.wrap(fresh, AAD);
+            rotated.unwrap(wrappedByOld, AAD).close();
+
+            rotated.disable(masterKeyset.primaryKeyId());
+
+            assertThatThrownBy(() -> rotated.unwrap(wrappedByOld, AAD)).isInstanceOf(SecretIntegrityException.class);
+            try (DataKey unwrapped = rotated.unwrap(wrappedByNew, AAD)) {
+                assertThat(unwrapped.material()).isEqualTo(fresh.material());
+            }
+            assertThat(rotated.wrap(fresh, AAD).kekKeyId()).isEqualTo(rotated.primaryKeyId());
+        }
+    }
+
+    @Test
+    void theKeyIdsCoverEveryKeyOfTheKeysetEvenDisabledOnes() throws Exception {
+        TinkDataKeyWrapper rotated = new TinkDataKeyWrapper(keysetWithNewPrimary());
+
+        rotated.disable(masterKeyset.primaryKeyId());
+
+        assertThat(wrapper.keyIds()).containsExactly(masterKeyset.primaryKeyId());
+        assertThat(rotated.keyIds()).containsExactlyInAnyOrder(masterKeyset.primaryKeyId(), rotated.primaryKeyId());
+    }
+
+    @Test
+    void thePrimaryCannotBeDisabled() {
+        assertThatThrownBy(() -> wrapper.disable(wrapper.primaryKeyId())).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** The keyset of this test with one more key promoted to primary, as the operator does before a rotation. */
+    private MasterKeyset keysetWithNewPrimary() throws Exception {
+        String json = new String(masterKeyset.material().reveal(), StandardCharsets.UTF_8);
+        Path file = TestKeysets.writeFile(dir, TestKeysets.withNewPrimary(json), "r--------");
+        return FileMasterKeyProvider.load(file.toString()).current();
     }
 
     @Test
