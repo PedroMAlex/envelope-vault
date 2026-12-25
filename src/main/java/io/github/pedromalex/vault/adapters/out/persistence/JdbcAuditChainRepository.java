@@ -3,14 +3,30 @@ package io.github.pedromalex.vault.adapters.out.persistence;
 import io.github.pedromalex.vault.domain.AuditChainHead;
 import io.github.pedromalex.vault.domain.AuditChainRepository;
 import io.github.pedromalex.vault.domain.AuditEntry;
+import io.github.pedromalex.vault.domain.AuditEvent;
+import io.github.pedromalex.vault.domain.AuditFilter;
 import io.github.pedromalex.vault.domain.AuditMac;
+import io.github.pedromalex.vault.domain.AuditOperation;
+import io.github.pedromalex.vault.domain.AuditOutcome;
+import io.github.pedromalex.vault.domain.ClientId;
+import io.github.pedromalex.vault.domain.PathPolicy;
+import io.github.pedromalex.vault.domain.SecretPath;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The audit chain in PostgreSQL (ADR-0004). The single row of {@code audit_head} is the lock every writer
- * takes; the entries go to {@code audit_entry}, which is only ever inserted into.
+ * takes; the entries go to {@code audit_entry}, which is only ever inserted into and read back for the
+ * admin's search.
  */
 public class JdbcAuditChainRepository implements AuditChainRepository {
 
@@ -34,10 +50,10 @@ public class JdbcAuditChainRepository implements AuditChainRepository {
     @Override
     public void append(AuditEntry entry) {
         jdbc.sql("""
-                insert into audit_entry
-                    (sequence, occurred_at, client_id, operation, path, version, outcome, previous_mac, mac)
-                values
-                    (:sequence, :occurredAt, :clientId, :operation, :path, :version, :outcome, :previousMac, :mac)
+                insert into audit_entry (sequence, occurred_at, client_id, operation, path, version, subject_id,
+                                         policy, outcome, previous_mac, mac)
+                values (:sequence, :occurredAt, :clientId, :operation, :path, :version, :subjectId,
+                        :policy, :outcome, :previousMac, :mac)
                 """)
                 .param("sequence", entry.sequence())
                 .param("occurredAt", OffsetDateTime.ofInstant(entry.occurredAt(), ZoneOffset.UTC))
@@ -45,6 +61,8 @@ public class JdbcAuditChainRepository implements AuditChainRepository {
                 .param("operation", entry.event().operation().name())
                 .param("path", entry.event().path().map(path -> path.value()).orElse(null))
                 .param("version", entry.event().version().orElse(null))
+                .param("subjectId", entry.event().subject().map(ClientId::value).orElse(null))
+                .param("policy", entry.event().policy().map(PathPolicy::toString).orElse(null))
                 .param("outcome", entry.event().outcome().name())
                 .param("previousMac", entry.previousMac().bytes())
                 .param("mac", entry.mac().bytes())
@@ -58,5 +76,65 @@ public class JdbcAuditChainRepository implements AuditChainRepository {
         if (moved != 1) {
             throw new IllegalStateException("the audit head moved while it should have been locked");
         }
+    }
+
+    @Override
+    public List<AuditEntry> findNewestFirst(AuditFilter filter, Optional<Long> before, int limit) {
+        // Each condition mirrors AuditFilter.matches; the paths are compared with left(), not LIKE, because
+        // a path may hold '_', which LIKE would read as a wildcard.
+        List<String> conditions = new ArrayList<>();
+        Map<String, Object> params = new HashMap<>();
+        filter.client().ifPresent(client -> {
+            conditions.add("(client_id = :client or subject_id = :client)");
+            params.put("client", client.value());
+        });
+        filter.path().ifPresent(path -> {
+            conditions.add("""
+                    (path = :path or left(path, length(:path) + 1) = :path || '/'
+                     or left(policy, length(policy) - 2) = :path or left(policy, length(:path) + 1) = :path || '/')""");
+            params.put("path", path.value());
+        });
+        filter.from().ifPresent(from -> {
+            conditions.add("occurred_at >= :from");
+            params.put("from", OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
+        });
+        filter.to().ifPresent(to -> {
+            conditions.add("occurred_at < :to");
+            params.put("to", OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
+        });
+        before.ifPresent(sequence -> {
+            conditions.add("sequence < :before");
+            params.put("before", sequence);
+        });
+        params.put("limit", limit);
+        String where = conditions.isEmpty() ? "" : "where " + String.join(" and ", conditions);
+        return jdbc.sql("""
+                select sequence, occurred_at, client_id, operation, path, version, subject_id, policy, outcome,
+                       previous_mac, mac
+                from audit_entry
+                %s
+                order by sequence desc
+                limit :limit
+                """.formatted(where))
+                .params(params)
+                .query((row, n) -> toEntry(row))
+                .list();
+    }
+
+    private static AuditEntry toEntry(ResultSet row) throws SQLException {
+        String path = row.getString("path");
+        String policy = row.getString("policy");
+        UUID subject = row.getObject("subject_id", UUID.class);
+        AuditEvent event = new AuditEvent(
+                new ClientId(row.getObject("client_id", UUID.class)),
+                AuditOperation.valueOf(row.getString("operation")),
+                Optional.ofNullable(path).map(SecretPath::of),
+                Optional.ofNullable(row.getObject("version", Integer.class)),
+                Optional.ofNullable(subject).map(ClientId::new),
+                Optional.ofNullable(policy).map(PathPolicy::parse),
+                AuditOutcome.valueOf(row.getString("outcome")));
+        return new AuditEntry(row.getLong("sequence"),
+                row.getObject("occurred_at", OffsetDateTime.class).toInstant(), event,
+                new AuditMac(row.getBytes("previous_mac")), new AuditMac(row.getBytes("mac")));
     }
 }

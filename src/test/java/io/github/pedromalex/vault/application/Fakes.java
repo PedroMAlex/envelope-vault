@@ -6,6 +6,7 @@ import io.github.pedromalex.vault.domain.AuditChainHead;
 import io.github.pedromalex.vault.domain.AuditChainRepository;
 import io.github.pedromalex.vault.domain.AuditEntry;
 import io.github.pedromalex.vault.domain.AuditEvent;
+import io.github.pedromalex.vault.domain.AuditFilter;
 import io.github.pedromalex.vault.domain.AuditMac;
 import io.github.pedromalex.vault.domain.AuditMacs;
 import io.github.pedromalex.vault.domain.Client;
@@ -60,6 +61,13 @@ final class Fakes {
                 new ClientPolicies(Arrays.stream(policies).map(PathPolicy::parse).collect(Collectors.toSet())));
     }
 
+    /** An admin client with no policies: admins manage clients and never reach secrets. */
+    static AuthenticatedClient admin() {
+        Client client = new Client(ClientId.newId(), ClientName.of("fake-admin"), ClientScope.ADMIN,
+                new ApiKeyHash(new byte[32]));
+        return new AuthenticatedClient(client, ClientPolicies.none());
+    }
+
     /**
      * The audit chain in memory, checking the same rule as the database: the head must be locked before an
      * entry is appended, and the entry must link to it.
@@ -93,6 +101,15 @@ final class Fakes {
             }
             entries.add(entry);
             head = new AuditChainHead(entry.sequence(), entry.mac());
+        }
+
+        @Override
+        public List<AuditEntry> findNewestFirst(AuditFilter filter, Optional<Long> before, int limit) {
+            return entries.reversed().stream()
+                    .filter(entry -> before.map(sequence -> entry.sequence() < sequence).orElse(true))
+                    .filter(filter::matches)
+                    .limit(limit)
+                    .toList();
         }
 
         List<AuditEvent> events() {

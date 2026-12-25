@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.AuthenticatedClient;
 import io.github.pedromalex.vault.application.BootstrapAdmin;
 import io.github.pedromalex.vault.application.GrantPolicy;
 import io.github.pedromalex.vault.application.IssuedClient;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -89,30 +91,34 @@ public class ClientController {
     @PostMapping("/v1/admin/clients")
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresScope(ClientScope.ADMIN)
-    IssuedResponse register(@RequestBody RegisterRequest request) {
-        return toResponse(registerClient.register(name(request.name()), scope(request.scope())));
+    IssuedResponse register(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
+            @RequestBody RegisterRequest request) {
+        return toResponse(registerClient.register(admin, name(request.name()), scope(request.scope())));
     }
 
     @DeleteMapping("/v1/admin/clients/{id}/key")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @RequiresScope(ClientScope.ADMIN)
-    void revoke(@PathVariable UUID id) {
-        revokeClient.revoke(new ClientId(id));
+    void revoke(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
+            @PathVariable UUID id) {
+        revokeClient.revoke(admin, new ClientId(id));
     }
 
     /** Granting a policy the client already has changes nothing, so a retried request is harmless. */
     @PutMapping("/v1/admin/clients/{id}/policies/{*policy}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @RequiresScope(ClientScope.ADMIN)
-    void grantPolicy(@PathVariable UUID id, @PathVariable String policy) {
-        grantPolicy.grant(new ClientId(id), toPathPolicy(policy));
+    void grantPolicy(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
+            @PathVariable UUID id, @PathVariable String policy) {
+        grantPolicy.grant(admin, new ClientId(id), toPathPolicy(policy));
     }
 
     @DeleteMapping("/v1/admin/clients/{id}/policies/{*policy}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @RequiresScope(ClientScope.ADMIN)
-    void removePolicy(@PathVariable UUID id, @PathVariable String policy) {
-        removePolicy.remove(new ClientId(id), toPathPolicy(policy));
+    void removePolicy(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
+            @PathVariable UUID id, @PathVariable String policy) {
+        removePolicy.remove(admin, new ClientId(id), toPathPolicy(policy));
     }
 
     /** The {@code {*policy}} capture keeps the leading slash of the remaining path. */

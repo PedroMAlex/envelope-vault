@@ -4,25 +4,39 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * One audited operation, before it takes its place in the chain. Never holds a secret value.
+ * One audited operation, before it takes its place in the chain. Never holds a secret value or an API key.
  *
- * @param path    the secret path, or the prefix of a listing; absent for a listing of everything
- * @param version the version read or written; absent when no single version is involved
+ * @param client    the client that acted
+ * @param path      the secret path, or the prefix of a listing; absent for admin operations and for a listing
+ *                  of everything
+ * @param version   the version read or written; absent when no single version is involved
+ * @param subject   the client an admin operation acted on; absent for secret operations
+ * @param policy    the path policy granted or removed; absent otherwise
  */
 public record AuditEvent(ClientId client, AuditOperation operation, Optional<SecretPath> path,
-        Optional<Integer> version, AuditOutcome outcome) {
+        Optional<Integer> version, Optional<ClientId> subject, Optional<PathPolicy> policy, AuditOutcome outcome) {
 
     public AuditEvent {
         Objects.requireNonNull(client, "client");
         Objects.requireNonNull(operation, "operation");
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(version, "version");
+        Objects.requireNonNull(subject, "subject");
+        Objects.requireNonNull(policy, "policy");
         Objects.requireNonNull(outcome, "outcome");
     }
 
-    /** With {@code null} for an absent path or version. */
+    /** A secret operation, with {@code null} for an absent path or version. */
     public static AuditEvent of(ClientId client, AuditOperation operation, SecretPath path, Integer version,
             AuditOutcome outcome) {
-        return new AuditEvent(client, operation, Optional.ofNullable(path), Optional.ofNullable(version), outcome);
+        return new AuditEvent(client, operation, Optional.ofNullable(path), Optional.ofNullable(version),
+                Optional.empty(), Optional.empty(), outcome);
+    }
+
+    /** An admin operation on another client, with {@code null} for an absent policy. */
+    public static AuditEvent admin(ClientId admin, AuditOperation operation, ClientId subject, PathPolicy policy,
+            AuditOutcome outcome) {
+        return new AuditEvent(admin, operation, Optional.empty(), Optional.empty(),
+                Optional.of(Objects.requireNonNull(subject, "subject")), Optional.ofNullable(policy), outcome);
     }
 }

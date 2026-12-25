@@ -14,6 +14,7 @@ import io.github.pedromalex.vault.domain.AuditMac;
 import io.github.pedromalex.vault.domain.AuditOperation;
 import io.github.pedromalex.vault.domain.AuditOutcome;
 import io.github.pedromalex.vault.domain.ClientId;
+import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.support.AuditKeysetTestConfiguration;
 import io.github.pedromalex.vault.support.IntegrationTest;
@@ -25,6 +26,7 @@ import java.net.http.HttpResponse;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -162,15 +164,18 @@ class AuditTrailIT {
 
     private List<StoredEntry> readChain() {
         return jdbc.sql("""
-                select sequence, occurred_at, client_id, operation, path, version, outcome, previous_mac, mac
+                select sequence, occurred_at, client_id, operation, path, version, subject_id, policy, outcome,
+                       previous_mac, mac
                 from audit_entry order by sequence
                 """)
                 .query((row, n) -> {
-                    String path = row.getString("path");
-                    Integer version = (Integer) row.getObject("version");
-                    AuditEvent event = AuditEvent.of(new ClientId(row.getObject("client_id", UUID.class)),
+                    UUID subject = row.getObject("subject_id", UUID.class);
+                    AuditEvent event = new AuditEvent(new ClientId(row.getObject("client_id", UUID.class)),
                             AuditOperation.valueOf(row.getString("operation")),
-                            path == null ? null : SecretPath.of(path), version,
+                            Optional.ofNullable(row.getString("path")).map(SecretPath::of),
+                            Optional.ofNullable(row.getObject("version", Integer.class)),
+                            Optional.ofNullable(subject).map(ClientId::new),
+                            Optional.ofNullable(row.getString("policy")).map(PathPolicy::parse),
                             AuditOutcome.valueOf(row.getString("outcome")));
                     return new StoredEntry(row.getLong("sequence"), event,
                             row.getObject("occurred_at", OffsetDateTime.class),

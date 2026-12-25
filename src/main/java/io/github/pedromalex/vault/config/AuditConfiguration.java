@@ -3,6 +3,7 @@ package io.github.pedromalex.vault.config;
 import io.github.pedromalex.vault.adapters.out.crypto.TinkAuditMacs;
 import io.github.pedromalex.vault.adapters.out.persistence.JdbcAuditChainRepository;
 import io.github.pedromalex.vault.application.AuditTrail;
+import io.github.pedromalex.vault.application.SearchAuditTrail;
 import io.github.pedromalex.vault.domain.AuditChainRepository;
 import io.github.pedromalex.vault.domain.AuditKeyset;
 import io.github.pedromalex.vault.domain.AuditMacs;
@@ -32,6 +33,11 @@ public class AuditConfiguration {
     @Bean
     AuditTrail auditTrail(AuditChainRepository chain, AuditMacs macs) {
         return new AuditTrail(chain, macs, Clock.systemUTC());
+    }
+
+    @Bean
+    SearchAuditTrail searchAuditTrail(AuditChainRepository chain) {
+        return new SearchAuditTrail(chain);
     }
 
     @Bean

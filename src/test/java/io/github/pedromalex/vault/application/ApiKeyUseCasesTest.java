@@ -14,13 +14,15 @@ import org.junit.jupiter.api.Test;
 
 class ApiKeyUseCasesTest {
 
+    private static final AuthenticatedClient ADMIN = Fakes.admin();
+
     private final ClientFakes.Repository repository = new ClientFakes.Repository();
-    private final RegisterClient register = new RegisterClient(repository, new SecureRandom());
+    private final RegisterClient register = new RegisterClient(repository, new SecureRandom(), Fakes.auditTrail());
     private final AuthenticateClient authenticate = new AuthenticateClient(repository, new ClientFakes.Policies(repository));
-    private final RevokeClient revoke = new RevokeClient(repository);
+    private final RevokeClient revoke = new RevokeClient(repository, Fakes.auditTrail());
 
     private IssuedClient registered(String name, ClientScope scope) {
-        return register.register(ClientName.of(name), scope);
+        return register.register(ADMIN, ClientName.of(name), scope);
     }
 
     private static String keyOf(IssuedClient issued) {
@@ -65,7 +67,7 @@ class ApiKeyUseCasesTest {
         void aRevokedKeyStopsAuthenticatingAtOnce() {
             IssuedClient billing = registered("billing", ClientScope.CLIENT);
 
-            revoke.revoke(billing.id());
+            revoke.revoke(ADMIN, billing.id());
 
             assertThat(authenticate.authenticate(keyOf(billing))).isEmpty();
         }
@@ -75,7 +77,7 @@ class ApiKeyUseCasesTest {
             IssuedClient billing = registered("billing", ClientScope.CLIENT);
             IssuedClient payroll = registered("payroll", ClientScope.CLIENT);
 
-            revoke.revoke(billing.id());
+            revoke.revoke(ADMIN, billing.id());
 
             assertThat(authenticate.authenticate(keyOf(payroll))).isPresent();
         }
@@ -84,15 +86,15 @@ class ApiKeyUseCasesTest {
         void revokingTwiceIsHarmless() {
             IssuedClient billing = registered("billing", ClientScope.CLIENT);
 
-            revoke.revoke(billing.id());
-            revoke.revoke(billing.id());
+            revoke.revoke(ADMIN, billing.id());
+            revoke.revoke(ADMIN, billing.id());
 
             assertThat(authenticate.authenticate(keyOf(billing))).isEmpty();
         }
 
         @Test
         void anUnknownClientIsNotFound() {
-            assertThatThrownBy(() -> revoke.revoke(ClientId.newId())).isInstanceOf(ClientNotFoundException.class);
+            assertThatThrownBy(() -> revoke.revoke(ADMIN, ClientId.newId())).isInstanceOf(ClientNotFoundException.class);
         }
     }
 }
