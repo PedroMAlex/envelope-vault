@@ -7,4 +7,10 @@ package io.github.pedromalex.vault.domain;
 public interface AuditMacs {
 
     AuditMac compute(byte[] input);
+
+    /**
+     * Whether {@code mac} is the MAC of {@code input} under the audit key, or under an older key of the keyset
+     * after a rotation. False for anything else, including a MAC computed without the key.
+     */
+    boolean verify(byte[] input, AuditMac mac);
 }
