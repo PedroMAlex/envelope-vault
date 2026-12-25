@@ -164,3 +164,48 @@ As regras da ADR-0003 ficam em `src/test/java/.../architecture/`. Cada regra tem
 viola de propósito, e o teste exige que ela reprove: uma regra que não pega nada não passa.
 
 O cofre ainda não tem lógica de negócio. O que existe a cada semana está no [roadmap](#roadmap).
+
+## Custo de leitura
+
+A ADR-0001 aceitou que toda leitura custa duas decifrações (a KEK desembrulha a DEK, e a DEK decifra o
+valor) e prometeu medir esse custo. A medição roda no próprio processo, contra a ligação real (PostgreSQL
+num container e os adapters do Tink), sem HTTP, para isolar a leitura:
+
+```bash
+./mvnw verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=ReadCostBenchmark
+```
+
+São 100 segredos por tamanho e 20.000 leituras de aquecimento, seguidas de 3 rodadas de 20.000 leituras
+medidas. A tabela sai no terminal e em `target/benchmark/read-cost.md`. A classe não termina em `Test`
+nem em `IT`, então o `./mvnw verify` do CI não a executa.
+
+São dois laços:
+
+- **Latência da leitura (p50 e p99):** cronometra `ReadSecret.read`, exatamente como a API a chama.
+- **Fração em criptografia:** um segundo laço repete os três passos da leitura (buscar no banco,
+  desembrulhar a DEK e decifrar o valor), cada um com o seu cronômetro. A fração é o tempo médio de
+  criptografia dividido pelo tempo médio total desses passos.
+
+Resultado em 25/12/2026, num AMD Ryzen 7 250 (16 threads) com JDK 25 (o projeto mira o 21) e PostgreSQL 16
+no Docker local. Tempos em µs:
+
+| Valor | Rodada | Leitura p50 | Leitura p99 | Busca no banco (média) | Desembrulhar a DEK (média) | Decifrar o valor (média) | Fração em criptografia |
+|---|---|---|---|---|---|---|---|
+| 64 B | 1 | 89,7 | 198,8 | 88,5 | 1,5 | 3,2 | 5,1% |
+| 64 B | 2 | 88,2 | 211,0 | 102,4 | 2,1 | 3,7 | 5,4% |
+| 64 B | 3 | 95,6 | 242,5 | 99,4 | 1,9 | 3,6 | 5,3% |
+| 64 KiB | 1 | 278,4 | 680,7 | 269,9 | 2,2 | 28,9 | 10,3% |
+| 64 KiB | 2 | 275,8 | 584,8 | 270,2 | 2,2 | 28,7 | 10,3% |
+| 64 KiB | 3 | 403,3 | 839,1 | 374,4 | 3,7 | 34,0 | 9,1% |
+
+- **A criptografia não é o gargalo.** As duas decifrações custam uns 5 µs para uma credencial típica
+  (64 B), cerca de 5% da leitura. O resto é a consulta ao banco. No maior valor aceito (64 KiB), decifrar
+  o valor cresce com o tamanho, e a fração fica perto de 10%.
+- **Desembrulhar a DEK custa o mesmo em qualquer tamanho,** porque a DEK é sempre uma chave pequena.
+- **Os tempos absolutos variam; a fração, quase nada.** A terceira rodada de 64 KiB saiu uns 40% mais
+  lenta, porque a máquina estava ocupada com outra coisa. Mesmo assim, a fração em criptografia ficou
+  entre 9% e 10%.
+- **É o melhor caso do banco.** Os 100 segredos ficam o tempo todo no cache do PostgreSQL, e o p99 inclui
+  pausas do GC, sem controle sobre elas.
+- **Não entra aqui o caminho HTTP** (Tomcat, JSON, autenticação). Ele só aumenta a parte que não é
+  criptografia.

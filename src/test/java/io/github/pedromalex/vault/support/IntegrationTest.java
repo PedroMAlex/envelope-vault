@@ -14,7 +14,8 @@ import org.springframework.context.annotation.Import;
  * This is the API seam of the PRD.
  *
  * <p>Every class with this annotation shares one Spring context, so the container starts once per
- * test run. Name such classes {@code *IT} so that Failsafe, not Surefire, runs them.
+ * test run. Name such classes {@code *IT} so that Failsafe, not Surefire, runs them. The one exception is
+ * a benchmark that must stay out of CI: it takes a name neither plugin matches and runs only on request.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
