@@ -105,9 +105,10 @@ Para subir o cofre localmente:
 # Banco de desenvolvimento (PostgreSQL 16, só em 127.0.0.1)
 docker compose up -d
 
-# Chave mestra de desenvolvimento em .keys/ (ignorada pelo git), com permissão 0400.
-# O script imprime o export de VAULT_MASTER_KEYSET_PATH; rode o que ele mostrar.
-./scripts/generate-dev-keyset.sh
+# Chave mestra e chave da auditoria de desenvolvimento em .keys/ (ignorada pelo git), com permissão 0400.
+# O script imprime o export de VAULT_MASTER_KEYSET_PATH e de VAULT_AUDIT_KEYSET_PATH; rode o que ele mostrar.
+./scripts/generate-dev-keyset.sh master
+./scripts/generate-dev-keyset.sh audit
 
 # A conexão vem do ambiente, nunca de um arquivo do repositório
 export VAULT_DB_URL=jdbc:postgresql://localhost:5432/vault

@@ -17,6 +17,7 @@ import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -31,8 +32,11 @@ public class JdbcSecretRepository implements SecretRepository {
         this.jdbc = jdbc;
     }
 
+    // NESTED: inside the transaction of a use case these run under a savepoint, so losing a race undoes only
+    // this insert and leaves the transaction usable for the retry and the audit entry. PostgreSQL would
+    // otherwise abort the whole transaction on the duplicate key.
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NESTED)
     public void createFirstVersion(SecretVersion version) {
         try {
             jdbc.sql("insert into secret (id, path) values (:id, :path)")
@@ -46,7 +50,7 @@ public class JdbcSecretRepository implements SecretRepository {
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NESTED)
     public void addVersion(SecretVersion version, int retained) {
         try {
             insertVersion(version);

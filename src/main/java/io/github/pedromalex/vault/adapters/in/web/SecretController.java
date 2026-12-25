@@ -85,7 +85,7 @@ public class SecretController {
     ListResponse list(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient caller,
             @RequestParam(name = "prefix", required = false) String prefix) {
         Optional<SecretPath> scope = prefix == null ? Optional.empty() : Optional.of(SecretPath.of(prefix));
-        return new ListResponse(listSecrets.list(caller.policies(), scope).stream()
+        return new ListResponse(listSecrets.list(caller, scope).stream()
                 .map(summary -> new SummaryResponse(summary.path().value(), summary.versions()))
                 .toList());
     }
@@ -94,7 +94,7 @@ public class SecretController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient caller,
             @PathVariable String path) {
-        deleteSecret.delete(caller.policies(), toSecretPath(path));
+        deleteSecret.delete(caller, toSecretPath(path));
     }
 
     @PutMapping("/{*path}")
@@ -109,7 +109,7 @@ public class SecretController {
             if (value.reveal().length > MAX_VALUE_BYTES) {
                 throw new InvalidRequestException("the value is larger than 64 KiB");
             }
-            StoreSecret.Stored stored = storeSecret.store(caller.policies(), secretPath, value);
+            StoreSecret.Stored stored = storeSecret.store(caller, secretPath, value);
             return new StoredResponse(stored.path().value(), stored.version());
         }
     }
@@ -121,8 +121,8 @@ public class SecretController {
         Integer version = versionParam == null ? null : parseVersion(versionParam);
         try (ReadSecret.Revealed revealed =
                 version == null
-                        ? readSecret.read(caller.policies(), secretPath)
-                        : readSecret.read(caller.policies(), secretPath, version)) {
+                        ? readSecret.read(caller, secretPath)
+                        : readSecret.read(caller, secretPath, version)) {
             return new SecretResponse(revealed.path().value(), revealed.version(),
                     new String(revealed.value().reveal(), StandardCharsets.UTF_8));
         }

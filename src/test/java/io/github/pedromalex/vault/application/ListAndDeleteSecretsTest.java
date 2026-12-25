@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
-import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretSummary;
 import io.github.pedromalex.vault.domain.SensitiveValue;
@@ -15,15 +14,15 @@ import org.junit.jupiter.api.Test;
 
 class ListAndDeleteSecretsTest {
 
-    private static final ClientPolicies CALLER = Fakes.policies("payments/*", "payments-old/*", "hr/*", "nothing/*");
+    private static final AuthenticatedClient CALLER = Fakes.policies("payments/*", "payments-old/*", "hr/*", "nothing/*");
 
     private final Fakes.Repository repository = new Fakes.Repository();
     private final Fakes.Cipher cipher = new Fakes.Cipher();
     private final Fakes.Wrapper wrapper = new Fakes.Wrapper();
-    private final StoreSecret store = new StoreSecret(repository, cipher, wrapper);
-    private final ReadSecret read = new ReadSecret(repository, cipher, wrapper);
-    private final ListSecrets list = new ListSecrets(repository);
-    private final DeleteSecret delete = new DeleteSecret(repository);
+    private final StoreSecret store = new StoreSecret(repository, cipher, wrapper, Fakes.auditTrail());
+    private final ReadSecret read = new ReadSecret(repository, cipher, wrapper, Fakes.auditTrail());
+    private final ListSecrets list = new ListSecrets(repository, Fakes.auditTrail());
+    private final DeleteSecret delete = new DeleteSecret(repository, Fakes.auditTrail());
 
     @BeforeEach
     void someSecrets() {
