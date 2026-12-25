@@ -1,6 +1,9 @@
 package io.github.pedromalex.vault.application;
 
 import io.github.pedromalex.vault.domain.MasterKeyRotation;
+import io.github.pedromalex.vault.domain.RetiredMasterKey;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -11,13 +14,22 @@ import java.util.Optional;
  * @param rotation        the latest rotation; empty if none ever started
  * @param primaryKeyId    the KEK key new data keys are wrapped by
  * @param versionsByKeyId how many stored versions each KEK key wraps the data key of
+ * @param retiredKeys     the KEK keys rotations moved away from, in key id order, destroyed ones included
+ * @param asOf            when this was read: the stage of each retired key depends on it
  */
 public record MasterKeyRotationProgress(Optional<MasterKeyRotation> rotation, int primaryKeyId,
-        Map<Integer, Long> versionsByKeyId) {
+        Map<Integer, Long> versionsByKeyId, List<RetiredMasterKey> retiredKeys, Instant asOf) {
 
     public MasterKeyRotationProgress {
         Objects.requireNonNull(rotation, "rotation");
         versionsByKeyId = Map.copyOf(versionsByKeyId);
+        retiredKeys = List.copyOf(retiredKeys);
+        Objects.requireNonNull(asOf, "asOf");
+    }
+
+    /** Where the retired key stands now, given whether any version still references it. */
+    public RetiredMasterKey.Stage stageOf(RetiredMasterKey key) {
+        return key.stage(asOf, versionsByKeyId.getOrDefault(key.keyId(), 0L) > 0);
     }
 
     /**

@@ -40,9 +40,12 @@ final class TinkAead {
                 .getPrimitive(RegistryConfiguration.get(), Aead.class);
     }
 
-    static Aead fromJsonKeyset(byte[] keysetJson) throws GeneralSecurityException {
+    static KeysetHandle parseJsonKeyset(byte[] keysetJson) throws GeneralSecurityException {
         return TinkJsonProtoKeysetFormat.parseKeyset(new String(keysetJson, StandardCharsets.UTF_8),
-                        RegistryConfiguration.get(), InsecureSecretKeyAccess.get())
-                .getPrimitive(RegistryConfiguration.get(), Aead.class);
+                RegistryConfiguration.get(), InsecureSecretKeyAccess.get());
+    }
+
+    static Aead aead(KeysetHandle handle) throws GeneralSecurityException {
+        return handle.getPrimitive(RegistryConfiguration.get(), Aead.class);
     }
 }

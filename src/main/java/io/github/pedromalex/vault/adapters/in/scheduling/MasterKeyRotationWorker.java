@@ -7,7 +7,8 @@ import org.springframework.scheduling.annotation.Scheduled;
  * Carries a master key rotation through, in the background (T3, ADR-0002). Every
  * {@code vault.kek-rotation.poll-interval} it looks for a running rotation and works through its batches until none
  * is left. Each batch commits on its own, with the point it reached, so a vault stopped midway loses at most the
- * batch in flight and the next start goes on from there, without anyone starting the rotation again.
+ * batch in flight and the next start goes on from there, without anyone starting the rotation again. After the
+ * batches it disables every retired KEK key no version references anymore.
  */
 public class MasterKeyRotationWorker {
 
@@ -25,5 +26,6 @@ public class MasterKeyRotationWorker {
         while (!Thread.currentThread().isInterrupted() && rotateMasterKey.rewrapNextBatch()) {
             // Each call commits its batch, so whatever stops this loop loses at most the batch in flight.
         }
+        rotateMasterKey.disableUnreferencedKeys();
     }
 }
