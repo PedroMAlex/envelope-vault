@@ -43,4 +43,15 @@ public final class TinkAuditMacs implements AuditMacs {
             throw new IllegalStateException("cannot compute the audit MAC", e);
         }
     }
+
+    @Override
+    public boolean verify(byte[] input, AuditMac candidate) {
+        // Tink picks the key by the id in the MAC's prefix, so entries made before a rotation still verify.
+        try {
+            mac.verifyMac(candidate.bytes(), input);
+            return true;
+        } catch (GeneralSecurityException e) {
+            return false;
+        }
+    }
 }

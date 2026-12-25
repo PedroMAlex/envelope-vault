@@ -1,10 +1,15 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.AuditCheckpoints;
 import io.github.pedromalex.vault.application.AuditPage;
+import io.github.pedromalex.vault.application.AuditVerification;
+import io.github.pedromalex.vault.application.InvalidCheckpointException;
 import io.github.pedromalex.vault.application.SearchAuditTrail;
+import io.github.pedromalex.vault.domain.AuditChainHead;
 import io.github.pedromalex.vault.domain.AuditEntry;
 import io.github.pedromalex.vault.domain.AuditEvent;
 import io.github.pedromalex.vault.domain.AuditFilter;
+import io.github.pedromalex.vault.domain.AuditMac;
 import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.PathPolicy;
@@ -15,17 +20,23 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The audit trail for admins (T6): {@code GET /v1/admin/audit} with the optional filters {@code client} (acted
+ * The audit trail for admins (T6). {@code GET /v1/admin/audit} with the optional filters {@code client} (acted
  * or was acted on), {@code path} (a secret path or policy prefix, segment by segment), {@code from} (inclusive)
  * and {@code to} (exclusive) as ISO-8601 instants, newest first. {@code limit} sets the page size and
  * {@code before} takes the {@code nextBefore} of the previous page.
  *
  * <p>An entry never holds a secret value or an API key, and this response adds nothing beyond the entry.
  * The MACs are left out too: checking the chain is a separate job.
+ *
+ * <p>{@code POST /v1/audit/verify} is that job (ADR-0004, item 6): it takes a checkpoint copied from the log,
+ * {@code {"seq": n, "head": "<mac>"}}, checks the whole chain against it and answers whether it is intact or
+ * where it first breaks. It reads the whole chain, so it is for admins only, like the search.
  */
 @RestController
 @RequiresScope(ClientScope.ADMIN)
@@ -34,9 +45,18 @@ public class AuditController {
     static final int DEFAULT_PAGE_SIZE = 50;
 
     private final SearchAuditTrail searchAuditTrail;
+    private final AuditCheckpoints checkpoints;
 
-    public AuditController(SearchAuditTrail searchAuditTrail) {
+    public AuditController(SearchAuditTrail searchAuditTrail, AuditCheckpoints checkpoints) {
         this.searchAuditTrail = searchAuditTrail;
+        this.checkpoints = checkpoints;
+    }
+
+    record VerifyRequest(Long seq, String head) {
+    }
+
+    /** {@code checked} counts the entries that held from the first; {@code brokenAt} is absent when all did. */
+    record VerifyResponse(boolean intact, long checked, Long brokenAt) {
     }
 
     record EntryResponse(long sequence, Instant occurredAt, String client, String operation, String path,
@@ -67,6 +87,27 @@ public class AuditController {
         AuditPage page = searchAuditTrail.search(filter, cursor, pageSize);
         return new PageResponse(page.entries().stream().map(AuditController::toResponse).toList(),
                 page.nextBefore().orElse(null));
+    }
+
+    @PostMapping("/v1/audit/verify")
+    VerifyResponse verify(@RequestBody VerifyRequest request) {
+        if (request.seq() == null || request.seq() < 0) {
+            throw new InvalidRequestException("\"seq\" must be the whole number from a checkpoint line, 0 or more");
+        }
+        AuditMac head;
+        try {
+            head = AuditMac.fromHex(request.head() == null ? "" : request.head());
+        } catch (IllegalArgumentException e) {
+            throw new InvalidRequestException("\"head\" must be the hexadecimal MAC from a checkpoint line");
+        }
+        AuditVerification result;
+        try {
+            result = checkpoints.verify(new AuditChainHead(request.seq(), head));
+        } catch (InvalidCheckpointException e) {
+            throw new InvalidRequestException("a checkpoint at \"seq\" 0 carries the initial MAC, all zeros");
+        }
+        Long brokenAt = result.brokenAt().isPresent() ? result.brokenAt().getAsLong() : null;
+        return new VerifyResponse(result.intact(), result.checked(), brokenAt);
     }
 
     private static EntryResponse toResponse(AuditEntry entry) {

@@ -18,6 +18,18 @@ public interface AuditChainRepository {
     /** Stores the entry and makes it the new head. Only after {@link #lockHead()} in the same transaction. */
     void append(AuditEntry entry);
 
+    /** The head as it is now, without locking it: for publishing a checkpoint, never for appending. */
+    AuditChainHead currentHead();
+
+    /**
+     * The entries after sequence {@code after}, oldest first, at most {@code limit} of them. Takes no lock: an
+     * entry becomes visible only once the head has moved past it, so this never sees a gap that is not in
+     * the table.
+     *
+     * @throws UnreadableAuditEntryException if a row among them no longer forms an entry
+     */
+    List<AuditEntry> findOldestFirst(long after, int limit);
+
     /**
      * The entries that match the filter, newest first, at most {@code limit} of them, and only those older
      * than {@code before} when it is given. Takes no lock.

@@ -24,6 +24,7 @@ import io.github.pedromalex.vault.domain.SecretRepository;
 import io.github.pedromalex.vault.domain.SecretSummary;
 import io.github.pedromalex.vault.domain.SecretVersion;
 import io.github.pedromalex.vault.domain.SensitiveValue;
+import io.github.pedromalex.vault.domain.UnreadableAuditEntryException;
 import io.github.pedromalex.vault.domain.ValueCipher;
 import io.github.pedromalex.vault.domain.VersionConflictException;
 import io.github.pedromalex.vault.domain.WrappedDataKey;
@@ -37,9 +38,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -79,6 +82,8 @@ final class Fakes {
         private boolean locked;
         /** When set, the next append fails as a broken database would. */
         boolean failNextAppend;
+        /** Sequences whose rows were edited into something that no longer forms an entry. */
+        final Set<Long> unreadable = new HashSet<>();
 
         @Override
         public AuditChainHead lockHead() {
@@ -104,6 +109,25 @@ final class Fakes {
         }
 
         @Override
+        public AuditChainHead currentHead() {
+            return head;
+        }
+
+        @Override
+        public List<AuditEntry> findOldestFirst(long after, int limit) {
+            return entries.stream()
+                    .sorted(Comparator.comparingLong(AuditEntry::sequence))
+                    .filter(entry -> entry.sequence() > after)
+                    .limit(limit)
+                    .peek(entry -> {
+                        if (unreadable.contains(entry.sequence())) {
+                            throw new UnreadableAuditEntryException("unreadable entry", null);
+                        }
+                    })
+                    .toList();
+        }
+
+        @Override
         public List<AuditEntry> findNewestFirst(AuditFilter filter, Optional<Long> before, int limit) {
             return entries.reversed().stream()
                     .filter(entry -> before.map(sequence -> entry.sequence() < sequence).orElse(true))
@@ -117,18 +141,36 @@ final class Fakes {
         }
     }
 
-    /** A stand-in MAC: SHA-256 of the input with a fixed prefix, deterministic and good enough to link entries. */
+    /**
+     * A stand-in MAC: SHA-256 of a key followed by the input, deterministic and good enough to link entries. Another
+     * key stands for an attacker who rebuilds the chain without the audit key.
+     */
     static final class Macs implements AuditMacs {
+
+        private final String key;
+
+        Macs() {
+            this("fake-audit-key");
+        }
+
+        Macs(String key) {
+            this.key = key;
+        }
 
         @Override
         public AuditMac compute(byte[] input) {
             try {
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                digest.update("fake-audit-key".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                digest.update(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 return new AuditMac(digest.digest(input));
             } catch (NoSuchAlgorithmException e) {
                 throw new IllegalStateException(e);
             }
+        }
+
+        @Override
+        public boolean verify(byte[] input, AuditMac mac) {
+            return compute(input).equals(mac);
         }
     }
 

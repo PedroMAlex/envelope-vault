@@ -42,6 +42,28 @@ class TinkAuditMacsTest {
         assertThat(macs.compute(INPUT).bytes()).hasSize(5 + 32);
     }
 
+    @Test
+    void itsOwnMacOverTheSameInputVerifies() {
+        assertThat(macs.verify(INPUT, macs.compute(INPUT))).isTrue();
+    }
+
+    @Test
+    void aMacOverAnotherInputOrAlteredDoesNotVerify() {
+        byte[] altered = macs.compute(INPUT).bytes();
+        altered[altered.length - 1] ^= 1;
+
+        assertThat(macs.verify("entrY".getBytes(StandardCharsets.UTF_8), macs.compute(INPUT))).isFalse();
+        assertThat(macs.verify(INPUT, new AuditMac(altered))).isFalse();
+        assertThat(macs.verify(INPUT, new AuditMac(new byte[32]))).isFalse();
+    }
+
+    @Test
+    void aMacMadeWithoutTheAuditKeyDoesNotVerify() {
+        TinkAuditMacs otherKey = new TinkAuditMacs(keyset(TestKeysets.newAuditKeysetJson()));
+
+        assertThat(macs.verify(INPUT, otherKey.compute(INPUT))).isFalse();
+    }
+
     private static AuditKeyset keyset(String json) {
         return new AuditKeyset(SensitiveValue.ofUtf8(json));
     }
