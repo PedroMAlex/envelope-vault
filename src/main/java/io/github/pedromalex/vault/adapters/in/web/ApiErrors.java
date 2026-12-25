@@ -1,5 +1,7 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.domain.BootstrapRefusedException;
+import io.github.pedromalex.vault.domain.ClientNameTakenException;
 import io.github.pedromalex.vault.domain.InvalidSecretPathException;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
@@ -45,6 +47,17 @@ class ApiErrors {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorBody> unreadableBody() {
         return error(HttpStatus.BAD_REQUEST, "invalid_request", "the body must be JSON like {\"value\": \"...\"}");
+    }
+
+    // One answer for a disabled bootstrap, a wrong token and a bootstrap already done.
+    @ExceptionHandler(BootstrapRefusedException.class)
+    ResponseEntity<ErrorBody> bootstrapRefused() {
+        return error(HttpStatus.FORBIDDEN, "bootstrap_refused", "the bootstrap is not available");
+    }
+
+    @ExceptionHandler(ClientNameTakenException.class)
+    ResponseEntity<ErrorBody> clientNameTaken() {
+        return error(HttpStatus.CONFLICT, "name_taken", "a client with this name already exists");
     }
 
     @ExceptionHandler(SecretNotFoundException.class)
