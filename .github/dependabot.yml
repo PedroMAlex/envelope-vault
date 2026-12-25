@@ -1,0 +1,31 @@
+# Weekly update pull requests into develop, reviewed and merged like any other change.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+    labels: []
+    groups:
+      # Spring Boot moves its managed dependencies together; one pull request per release.
+      spring-boot:
+        patterns:
+          - "org.springframework.boot*"
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "chore"
+    labels: []
+    groups:
+      actions:
+        patterns:
+          - "*"
