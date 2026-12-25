@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Stores path policies with plain SQL, one row per client and prefix. */
 public class JdbcPolicyRepository implements PolicyRepository {
@@ -24,7 +26,10 @@ public class JdbcPolicyRepository implements PolicyRepository {
         this.jdbc = jdbc;
     }
 
+    // NESTED: inside the transaction of a use case, a missing client undoes only this insert under a savepoint,
+    // so the transaction stays usable to record the refusal. PostgreSQL would otherwise abort it.
     @Override
+    @Transactional(propagation = Propagation.NESTED)
     public void grant(ClientId client, PathPolicy policy) {
         try {
             // "on conflict do nothing" makes a repeated grant harmless instead of an error.

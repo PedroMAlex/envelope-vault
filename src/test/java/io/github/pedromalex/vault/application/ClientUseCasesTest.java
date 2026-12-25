@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 
 class ClientUseCasesTest {
 
+    private static final AuthenticatedClient ADMIN = Fakes.admin();
+
     private static final String TOKEN = "a-long-random-bootstrap-token-only-for-tests";
 
     private final ClientFakes.Repository repository = new ClientFakes.Repository();
@@ -78,11 +80,11 @@ class ClientUseCasesTest {
     @Nested
     class Registration {
 
-        private final RegisterClient register = new RegisterClient(repository, random);
+        private final RegisterClient register = new RegisterClient(repository, random, Fakes.auditTrail());
 
         @Test
         void createsAClientWithTheRequestedScopeAndANewKey() {
-            IssuedClient billing = register.register(ClientName.of("billing"), ClientScope.CLIENT);
+            IssuedClient billing = register.register(ADMIN, ClientName.of("billing"), ClientScope.CLIENT);
 
             assertThat(billing.scope()).isEqualTo(ClientScope.CLIENT);
             assertThat(repository.clients.get(ClientName.of("billing")).keyHash()).isEqualTo(billing.key().hash());
@@ -90,17 +92,17 @@ class ClientUseCasesTest {
 
         @Test
         void everyClientGetsADifferentKey() {
-            IssuedClient first = register.register(ClientName.of("billing"), ClientScope.CLIENT);
-            IssuedClient second = register.register(ClientName.of("payroll"), ClientScope.CLIENT);
+            IssuedClient first = register.register(ADMIN, ClientName.of("billing"), ClientScope.CLIENT);
+            IssuedClient second = register.register(ADMIN, ClientName.of("payroll"), ClientScope.CLIENT);
 
             assertThat(first.key().hash()).isNotEqualTo(second.key().hash());
         }
 
         @Test
         void aNameAlreadyInUseIsRefused() {
-            register.register(ClientName.of("billing"), ClientScope.CLIENT);
+            register.register(ADMIN, ClientName.of("billing"), ClientScope.CLIENT);
 
-            assertThatThrownBy(() -> register.register(ClientName.of("billing"), ClientScope.ADMIN))
+            assertThatThrownBy(() -> register.register(ADMIN, ClientName.of("billing"), ClientScope.ADMIN))
                     .isInstanceOf(ClientNameTakenException.class);
         }
     }

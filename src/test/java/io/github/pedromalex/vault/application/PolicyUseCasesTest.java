@@ -16,16 +16,18 @@ import org.junit.jupiter.api.Test;
 
 class PolicyUseCasesTest {
 
+    private static final AuthenticatedClient ADMIN = Fakes.admin();
+
     private static final PathPolicy PAYMENTS = PathPolicy.parse("payments/*");
 
     private final ClientFakes.Repository clients = new ClientFakes.Repository();
     private final ClientFakes.Policies policies = new ClientFakes.Policies(clients);
-    private final RegisterClient register = new RegisterClient(clients, new SecureRandom());
+    private final RegisterClient register = new RegisterClient(clients, new SecureRandom(), Fakes.auditTrail());
     private final AuthenticateClient authenticate = new AuthenticateClient(clients, policies);
-    private final GrantPolicy grant = new GrantPolicy(policies);
-    private final RemovePolicy remove = new RemovePolicy(policies);
+    private final GrantPolicy grant = new GrantPolicy(policies, Fakes.auditTrail());
+    private final RemovePolicy remove = new RemovePolicy(policies, Fakes.auditTrail());
 
-    private final IssuedClient billing = register.register(ClientName.of("billing"), ClientScope.CLIENT);
+    private final IssuedClient billing = register.register(ADMIN, ClientName.of("billing"), ClientScope.CLIENT);
     private final String billingKey = new String(billing.key().value().reveal(), UTF_8);
 
     @Test
@@ -36,7 +38,7 @@ class PolicyUseCasesTest {
 
     @Test
     void aGrantedPolicyComesWithTheNextAuthentication() {
-        grant.grant(billing.id(), PAYMENTS);
+        grant.grant(ADMIN, billing.id(), PAYMENTS);
 
         assertThat(authenticate.authenticate(billingKey)).hasValueSatisfying(caller ->
                 assertThat(caller.policies().permits(SecretPath.of("payments/stripe-key"))).isTrue());
@@ -44,17 +46,17 @@ class PolicyUseCasesTest {
 
     @Test
     void grantingTheSamePolicyTwiceKeepsOne() {
-        grant.grant(billing.id(), PAYMENTS);
-        grant.grant(billing.id(), PAYMENTS);
+        grant.grant(ADMIN, billing.id(), PAYMENTS);
+        grant.grant(ADMIN, billing.id(), PAYMENTS);
 
         assertThat(authenticate.authenticate(billingKey).orElseThrow().policies().policies()).containsExactly(PAYMENTS);
     }
 
     @Test
     void aRemovedPolicyStopsPermittingFromTheNextAuthentication() {
-        grant.grant(billing.id(), PAYMENTS);
+        grant.grant(ADMIN, billing.id(), PAYMENTS);
 
-        remove.remove(billing.id(), PAYMENTS);
+        remove.remove(ADMIN, billing.id(), PAYMENTS);
 
         assertThat(authenticate.authenticate(billingKey).orElseThrow().policies()
                 .permits(SecretPath.of("payments/stripe-key"))).isFalse();
@@ -62,18 +64,18 @@ class PolicyUseCasesTest {
 
     @Test
     void removingAPolicyTheClientDoesNotHaveIsNotFound() {
-        assertThatThrownBy(() -> remove.remove(billing.id(), PAYMENTS)).isInstanceOf(PolicyNotFoundException.class);
+        assertThatThrownBy(() -> remove.remove(ADMIN, billing.id(), PAYMENTS)).isInstanceOf(PolicyNotFoundException.class);
     }
 
     @Test
     void grantingToAnUnknownClientIsNotFound() {
-        assertThatThrownBy(() -> grant.grant(ClientId.newId(), PAYMENTS)).isInstanceOf(ClientNotFoundException.class);
+        assertThatThrownBy(() -> grant.grant(ADMIN, ClientId.newId(), PAYMENTS)).isInstanceOf(ClientNotFoundException.class);
     }
 
     @Test
     void policiesBelongToOneClientOnly() {
-        IssuedClient payroll = register.register(ClientName.of("payroll"), ClientScope.CLIENT);
-        grant.grant(billing.id(), PAYMENTS);
+        IssuedClient payroll = register.register(ADMIN, ClientName.of("payroll"), ClientScope.CLIENT);
+        grant.grant(ADMIN, billing.id(), PAYMENTS);
 
         String payrollKey = new String(payroll.key().value().reveal(), UTF_8);
         assertThat(authenticate.authenticate(payrollKey).orElseThrow().policies().policies()).isEmpty();

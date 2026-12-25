@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +14,7 @@ class AuditEntryTest {
 
     private static final ClientId CLIENT = new ClientId(UUID.fromString("00000000-0000-0000-0000-0000000000aa"));
     private static final Instant AT = Instant.parse("2027-01-11T10:00:00.123456Z");
+    private static final ClientId SUBJECT = new ClientId(UUID.fromString("00000000-0000-0000-0000-0000000000bb"));
     private static final AuditMac PREVIOUS = new AuditMac(new byte[] {7, 7});
     private static final AuditEvent READ =
             AuditEvent.of(CLIENT, AuditOperation.READ, SecretPath.of("payments/key"), 3, AuditOutcome.ALLOWED);
@@ -30,8 +32,29 @@ class AuditEntryTest {
                         + "00000004" + "52454144"        // "READ"
                         + "01" + "0000000c" + "7061796d656e74732f6b6579" // present, "payments/key"
                         + "01" + "00000003"              // present, version 3
+                        + "00"                           // no subject client
+                        + "00"                           // no policy
                         + "00000007" + "414c4c4f574544"  // "ALLOWED"
                         + "00000002" + "0707");          // previous MAC
+    }
+
+    @Test
+    void anAdminEventEncodesTheClientItActedOnAndThePolicy() {
+        AuditEvent grant = AuditEvent.admin(CLIENT, AuditOperation.GRANT_POLICY, SUBJECT,
+                PathPolicy.parse("payments/*"), AuditOutcome.ALLOWED);
+
+        byte[] input = AuditEntry.macInput(5, AT, grant, PREVIOUS);
+
+        assertThat(HexFormat.of().formatHex(input)).isEqualTo(
+                "01" + "0000000000000005" + "000664c85e642a40"
+                        + "0000000000000000" + "00000000000000aa"                // acting client
+                        + "0000000c" + "4752414e545f504f4c494359"              // "GRANT_POLICY"
+                        + "00"                                                  // no path
+                        + "00"                                                  // no version
+                        + "01" + "0000000000000000" + "00000000000000bb"      // present, subject client
+                        + "01" + "0000000a" + "7061796d656e74732f2a"          // present, "payments/*"
+                        + "00000007" + "414c4c4f574544"
+                        + "00000002" + "0707");
     }
 
     @Test
@@ -54,7 +77,14 @@ class AuditEntryTest {
                         null, 3, AuditOutcome.ALLOWED), PREVIOUS),
                 AuditEntry.macInput(5, AT, AuditEvent.of(CLIENT, AuditOperation.READ,
                         SecretPath.of("payments/key"), 3, AuditOutcome.DENIED), PREVIOUS),
-                AuditEntry.macInput(5, AT, READ, new AuditMac(new byte[] {7, 8})));
+                AuditEntry.macInput(5, AT, READ, new AuditMac(new byte[] {7, 8})),
+                AuditEntry.macInput(5, AT, new AuditEvent(CLIENT, AuditOperation.READ,
+                        Optional.of(SecretPath.of("payments/key")), Optional.of(3),
+                        Optional.of(SUBJECT), Optional.empty(), AuditOutcome.ALLOWED), PREVIOUS),
+                AuditEntry.macInput(5, AT, new AuditEvent(CLIENT, AuditOperation.READ,
+                        Optional.of(SecretPath.of("payments/key")), Optional.of(3),
+                        Optional.empty(), Optional.of(PathPolicy.parse("payments/*")),
+                        AuditOutcome.ALLOWED), PREVIOUS));
 
         assertThat(variants).allSatisfy(variant -> assertThat(variant).isNotEqualTo(base));
     }

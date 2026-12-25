@@ -51,9 +51,7 @@ public record AuditEntry(long sequence, Instant occurredAt, AuditEvent event, Au
             out.writeByte(FORMAT);
             out.writeLong(sequence);
             out.writeLong(ChronoUnit.MICROS.between(Instant.EPOCH, occurredAt));
-            UUID client = event.client().value();
-            out.writeLong(client.getMostSignificantBits());
-            out.writeLong(client.getLeastSignificantBits());
+            writeUuid(out, event.client().value());
             writeText(out, event.operation().name());
             out.writeBoolean(event.path().isPresent());
             if (event.path().isPresent()) {
@@ -63,12 +61,25 @@ public record AuditEntry(long sequence, Instant occurredAt, AuditEvent event, Au
             if (event.version().isPresent()) {
                 out.writeInt(event.version().get());
             }
+            out.writeBoolean(event.subject().isPresent());
+            if (event.subject().isPresent()) {
+                writeUuid(out, event.subject().get().value());
+            }
+            out.writeBoolean(event.policy().isPresent());
+            if (event.policy().isPresent()) {
+                writeText(out, event.policy().get().toString());
+            }
             writeText(out, event.outcome().name());
             writeBytes(out, previousMac.bytes());
         } catch (IOException e) {
             throw new UncheckedIOException("cannot happen: writing to memory", e);
         }
         return buffer.toByteArray();
+    }
+
+    private static void writeUuid(DataOutputStream out, UUID uuid) throws IOException {
+        out.writeLong(uuid.getMostSignificantBits());
+        out.writeLong(uuid.getLeastSignificantBits());
     }
 
     private static void writeText(DataOutputStream out, String text) throws IOException {
