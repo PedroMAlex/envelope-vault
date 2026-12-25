@@ -16,7 +16,7 @@ class ApiKeyUseCasesTest {
 
     private final ClientFakes.Repository repository = new ClientFakes.Repository();
     private final RegisterClient register = new RegisterClient(repository, new SecureRandom());
-    private final AuthenticateClient authenticate = new AuthenticateClient(repository);
+    private final AuthenticateClient authenticate = new AuthenticateClient(repository, new ClientFakes.Policies(repository));
     private final RevokeClient revoke = new RevokeClient(repository);
 
     private IssuedClient registered(String name, ClientScope scope) {

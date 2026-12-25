@@ -3,7 +3,9 @@ package io.github.pedromalex.vault.adapters.in.web;
 import io.github.pedromalex.vault.domain.BootstrapRefusedException;
 import io.github.pedromalex.vault.domain.ClientNameTakenException;
 import io.github.pedromalex.vault.domain.ClientNotFoundException;
+import io.github.pedromalex.vault.domain.InvalidPathPolicyException;
 import io.github.pedromalex.vault.domain.InvalidSecretPathException;
+import io.github.pedromalex.vault.domain.PolicyNotFoundException;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
 import io.github.pedromalex.vault.domain.SecretNotFoundException;
@@ -33,6 +35,11 @@ class ApiErrors {
     @ExceptionHandler(InvalidSecretPathException.class)
     ResponseEntity<ErrorBody> invalidPath(InvalidSecretPathException e) {
         return error(HttpStatus.BAD_REQUEST, "invalid_path", e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidPathPolicyException.class)
+    ResponseEntity<ErrorBody> invalidPolicy(InvalidPathPolicyException e) {
+        return error(HttpStatus.BAD_REQUEST, "invalid_policy", e.getMessage());
     }
 
     @ExceptionHandler(InvalidRequestException.class)
@@ -71,6 +78,12 @@ class ApiErrors {
         return error(HttpStatus.NOT_FOUND, "not_found", "no client with this id");
     }
 
+    @ExceptionHandler(PolicyNotFoundException.class)
+    ResponseEntity<ErrorBody> policyNotFound() {
+        return error(HttpStatus.NOT_FOUND, "not_found", "the client does not have this policy");
+    }
+
+    // A forbidden path ends here too, with the very same body: the caller cannot tell the two apart (T9).
     @ExceptionHandler(SecretNotFoundException.class)
     ResponseEntity<ErrorBody> notFound() {
         return error(HttpStatus.NOT_FOUND, "not_found", "no secret at this path");

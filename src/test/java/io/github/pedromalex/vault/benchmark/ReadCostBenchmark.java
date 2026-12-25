@@ -2,8 +2,10 @@ package io.github.pedromalex.vault.benchmark;
 
 import io.github.pedromalex.vault.application.ReadSecret;
 import io.github.pedromalex.vault.application.StoreSecret;
+import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
+import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
 import io.github.pedromalex.vault.domain.SecretVersion;
@@ -19,6 +21,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +43,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 @IntegrationTest
 class ReadCostBenchmark {
 
+    /** The policy check runs in memory, before the read; loading the policies happens at authentication, not here. */
+    private static final ClientPolicies CALLER = new ClientPolicies(Set.of(PathPolicy.parse("bench/*")));
     private static final int SECRETS = 100;
     private static final int WARM_UP_READS = 20_000;
     private static final int MEASURED_READS = 20_000;
@@ -91,7 +96,7 @@ class ReadCostBenchmark {
         for (int i = 0; i < SECRETS; i++) {
             SecretPath path = SecretPath.of(root + "/" + i);
             try (SensitiveValue value = SensitiveValue.of(randomBytes(size))) {
-                storeSecret.store(path, value);
+                storeSecret.store(CALLER, path, value);
             }
             paths.add(path);
         }
@@ -103,7 +108,7 @@ class ReadCostBenchmark {
         for (int i = 0; i < reads; i++) {
             SecretPath path = paths.get(i % paths.size());
             long start = System.nanoTime();
-            try (ReadSecret.Revealed revealed = readSecret.read(path)) {
+            try (ReadSecret.Revealed revealed = readSecret.read(CALLER, path)) {
                 samples[i] = System.nanoTime() - start;
             }
         }

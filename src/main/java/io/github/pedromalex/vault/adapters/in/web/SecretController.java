@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.AuthenticatedClient;
 import io.github.pedromalex.vault.application.DeleteSecret;
 import io.github.pedromalex.vault.application.ListSecrets;
 import io.github.pedromalex.vault.application.ReadSecret;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,7 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
  * with every version. {@code GET /v1/secrets?prefix=payments} lists paths and version numbers.
  *
  * <p>Only keys with the {@code client} scope reach these routes: an admin manages clients but never sees a
- * secret value (separation of duties).
+ * secret value (separation of duties). Each client works only within its path policies; any other path
+ * answers the same 404 as a missing secret (T4, T9).
  */
 @RestController
 @RequiresScope(ClientScope.CLIENT)
@@ -79,22 +82,25 @@ public class SecretController {
 
     /** The exact path {@code /v1/secrets} is more specific than {@code /{*path}}, so it wins here. */
     @GetMapping
-    ListResponse list(@RequestParam(name = "prefix", required = false) String prefix) {
+    ListResponse list(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient caller,
+            @RequestParam(name = "prefix", required = false) String prefix) {
         Optional<SecretPath> scope = prefix == null ? Optional.empty() : Optional.of(SecretPath.of(prefix));
-        return new ListResponse(listSecrets.list(scope).stream()
+        return new ListResponse(listSecrets.list(caller.policies(), scope).stream()
                 .map(summary -> new SummaryResponse(summary.path().value(), summary.versions()))
                 .toList());
     }
 
     @DeleteMapping("/{*path}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void delete(@PathVariable String path) {
-        deleteSecret.delete(toSecretPath(path));
+    void delete(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient caller,
+            @PathVariable String path) {
+        deleteSecret.delete(caller.policies(), toSecretPath(path));
     }
 
     @PutMapping("/{*path}")
     @ResponseStatus(HttpStatus.CREATED)
-    StoredResponse store(@PathVariable String path, @RequestBody StoreRequest request) {
+    StoredResponse store(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient caller,
+            @PathVariable String path, @RequestBody StoreRequest request) {
         if (request.value() == null || request.value().isEmpty()) {
             throw new InvalidRequestException("the body must have a non-empty \"value\"");
         }
@@ -103,17 +109,20 @@ public class SecretController {
             if (value.reveal().length > MAX_VALUE_BYTES) {
                 throw new InvalidRequestException("the value is larger than 64 KiB");
             }
-            StoreSecret.Stored stored = storeSecret.store(secretPath, value);
+            StoreSecret.Stored stored = storeSecret.store(caller.policies(), secretPath, value);
             return new StoredResponse(stored.path().value(), stored.version());
         }
     }
 
     @GetMapping("/{*path}")
-    SecretResponse read(@PathVariable String path, @RequestParam(name = "version", required = false) String versionParam) {
+    SecretResponse read(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient caller,
+            @PathVariable String path, @RequestParam(name = "version", required = false) String versionParam) {
         SecretPath secretPath = toSecretPath(path);
         Integer version = versionParam == null ? null : parseVersion(versionParam);
         try (ReadSecret.Revealed revealed =
-                version == null ? readSecret.read(secretPath) : readSecret.read(secretPath, version)) {
+                version == null
+                        ? readSecret.read(caller.policies(), secretPath)
+                        : readSecret.read(caller.policies(), secretPath, version)) {
             return new SecretResponse(revealed.path().value(), revealed.version(),
                     new String(revealed.value().reveal(), StandardCharsets.UTF_8));
         }

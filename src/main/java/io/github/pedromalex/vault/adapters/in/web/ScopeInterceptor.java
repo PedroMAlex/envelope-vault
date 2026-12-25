@@ -1,6 +1,6 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
-import io.github.pedromalex.vault.domain.Client;
+import io.github.pedromalex.vault.application.AuthenticatedClient;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,7 +29,7 @@ class ScopeInterceptor implements HandlerInterceptor {
         if (method.hasMethodAnnotation(WithoutApiKey.class)) {
             return true;
         }
-        if (!(request.getAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) instanceof Client client)) {
+        if (!(request.getAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) instanceof AuthenticatedClient client)) {
             ApiKeyAuthenticationFilter.writeUnauthorized(response);
             return false;
         }

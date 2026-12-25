@@ -4,25 +4,28 @@ import io.github.pedromalex.vault.domain.ApiKey;
 import io.github.pedromalex.vault.domain.Client;
 import io.github.pedromalex.vault.domain.ClientRepository;
 import io.github.pedromalex.vault.domain.InvalidApiKeyException;
+import io.github.pedromalex.vault.domain.PolicyRepository;
 import java.util.Optional;
 
 /**
- * Finds the client behind a presented API key (threat T4). The key is looked up by its SHA-256 on every
- * call, with no cache, so a revocation takes effect on the very next request.
+ * Finds the client behind a presented API key, with its policies (threat T4). Both are looked up on every
+ * call, with no cache, so revoking a key or removing a policy takes effect on the very next request.
  */
 public class AuthenticateClient {
 
     private final ClientRepository repository;
+    private final PolicyRepository policies;
 
-    public AuthenticateClient(ClientRepository repository) {
+    public AuthenticateClient(ClientRepository repository, PolicyRepository policies) {
         this.repository = repository;
+        this.policies = policies;
     }
 
     /**
      * @return the client, or empty when the key is missing, malformed, unknown or revoked. The caller gets
      *     no hint about which of these it was, so it cannot tell the client either.
      */
-    public Optional<Client> authenticate(String presentedKey) {
+    public Optional<AuthenticatedClient> authenticate(String presentedKey) {
         ApiKey key;
         try {
             key = ApiKey.parse(presentedKey);
@@ -30,7 +33,8 @@ public class AuthenticateClient {
             return Optional.empty();
         }
         try {
-            return repository.findActiveByKeyHash(key.hash());
+            Optional<Client> client = repository.findActiveByKeyHash(key.hash());
+            return client.map(found -> new AuthenticatedClient(found, policies.findByClient(found.id())));
         } finally {
             key.value().destroy();
         }

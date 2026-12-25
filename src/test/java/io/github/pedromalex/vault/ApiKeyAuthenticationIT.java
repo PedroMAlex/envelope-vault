@@ -28,7 +28,7 @@ class ApiKeyAuthenticationIT {
 
     @Test
     void withoutAKeyOrWithAnInvalidOrRevokedOneEveryRouteAnswersTheSame401() throws Exception {
-        TestClients.Issued revoked = TestClients.register(port, "client");
+        TestClients.Issued revoked = TestClients.register(port, "client", "auth/*");
         assertThat(send("DELETE", "/v1/admin/clients/" + revoked.id() + "/key", TestClients.adminKey(port)).statusCode())
                 .isEqualTo(204);
         List<String> keys = Arrays.asList(
@@ -48,7 +48,7 @@ class ApiKeyAuthenticationIT {
 
     @Test
     void aKeyWithoutTheBearerSchemeIsNotAccepted() throws Exception {
-        String key = TestClients.register(port, "client").apiKey();
+        String key = TestClients.register(port, "client", "auth/*").apiKey();
 
         HttpResponse<String> response = http.send(HttpRequest.newBuilder(uri("/v1/secrets"))
                 .header("Authorization", key).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -59,7 +59,7 @@ class ApiKeyAuthenticationIT {
     @Test
     void anAdminKeyNeitherReadsNorWritesSecretValues() throws Exception {
         String admin = TestClients.adminKey(port);
-        String client = TestClients.register(port, "client").apiKey();
+        String client = TestClients.register(port, "client", "auth/*").apiKey();
         String existing = uniquePath();
         String untouched = uniquePath();
         assertThat(put(existing, "{\"value\": \"admin-must-not-see\"}", client).statusCode()).isEqualTo(201);
@@ -84,8 +84,8 @@ class ApiKeyAuthenticationIT {
 
     @Test
     void aClientKeyCannotUseTheAdminRoutes() throws Exception {
-        TestClients.Issued client = TestClients.register(port, "client");
-        TestClients.Issued other = TestClients.register(port, "client");
+        TestClients.Issued client = TestClients.register(port, "client", "auth/*");
+        TestClients.Issued other = TestClients.register(port, "client", "auth/*");
 
         HttpResponse<String> register = send("POST", "/v1/admin/clients", client.apiKey(),
                 "{\"name\": \"by-a-client\", \"scope\": \"admin\"}");
@@ -101,7 +101,7 @@ class ApiKeyAuthenticationIT {
 
     @Test
     void aClientKeyUsesTheSecretRoutesAndAnAdminKeyTheAdminRoutes() throws Exception {
-        String client = TestClients.register(port, "client").apiKey();
+        String client = TestClients.register(port, "client", "auth/*").apiKey();
         String path = uniquePath();
 
         assertThat(put(path, "{\"value\": \"v\"}", client).statusCode()).isEqualTo(201);
@@ -113,7 +113,7 @@ class ApiKeyAuthenticationIT {
     @Test
     void aRevocationTakesEffectOnTheNextRequest() throws Exception {
         String admin = TestClients.adminKey(port);
-        TestClients.Issued client = TestClients.register(port, "client");
+        TestClients.Issued client = TestClients.register(port, "client", "auth/*");
         String path = uniquePath();
         assertThat(put(path, "{\"value\": \"v\"}", client.apiKey()).statusCode()).isEqualTo(201);
 
