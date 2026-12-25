@@ -17,7 +17,7 @@ import org.springframework.test.context.DynamicPropertyRegistrar;
 @TestConfiguration(proxyBeanMethods = false)
 public class BootstrapTokenTestConfiguration {
 
-    /** One token per test JVM; the context, and so the bootstrap state, is shared by all ITs. */
+    /** One token per test JVM; every context that starts in the run reads it from its own file. */
     public static final String TOKEN = HexFormat.of().formatHex(randomBytes());
 
     @Bean

@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.core.Ordered;
@@ -24,6 +25,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *
  * <p>Missing, malformed, unknown and revoked keys get the same answer, so a caller cannot learn which keys
  * exist or were revoked. The header itself is never logged.
+ *
+ * <p>It also applies the limits of threat T9 ({@link RateLimits}). An address that failed too often is refused
+ * before its key is even looked at, so it cannot keep guessing, and an authenticated client over its limit is
+ * refused before the request reaches a controller.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -38,9 +43,11 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER = "Bearer ";
 
     private final AuthenticateClient authenticateClient;
+    private final RateLimits rateLimits;
 
-    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient) {
+    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient, RateLimits rateLimits) {
         this.authenticateClient = authenticateClient;
+        this.rateLimits = rateLimits;
     }
 
     @Override
@@ -50,9 +57,23 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
+        // Behind the TLS proxy this is the caller's address, taken from X-Forwarded-For by the container,
+        // which trusts that header only from internal addresses (server.forward-headers-strategy).
+        String address = request.getRemoteAddr();
+        Optional<Duration> addressBlocked = rateLimits.addressBlockedFor(address);
+        if (addressBlocked.isPresent()) {
+            RateLimits.writeTooManyRequests(response, addressBlocked.get());
+            return;
+        }
         Optional<AuthenticatedClient> client = authenticateClient.authenticate(bearerToken(request));
         if (client.isEmpty()) {
+            rateLimits.recordFailure(address);
             writeUnauthorized(response);
+            return;
+        }
+        Optional<Duration> clientBlocked = rateLimits.acquireForClient(client.get().id());
+        if (clientBlocked.isPresent()) {
+            RateLimits.writeTooManyRequests(response, clientBlocked.get());
             return;
         }
         request.setAttribute(CLIENT_ATTRIBUTE, client.get());
