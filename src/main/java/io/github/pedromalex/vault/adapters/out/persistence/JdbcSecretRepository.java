@@ -145,6 +145,37 @@ public class JdbcSecretRepository implements SecretRepository {
     }
 
     @Override
+    public List<SecretVersion> findAfter(Optional<SecretVersionRef> after, int limit) {
+        return jdbc.sql(SELECT_VERSION + """
+                where cast(:afterSecret as uuid) is null
+                   or (v.secret_id, v.version) > (cast(:afterSecret as uuid), cast(:afterVersion as integer))
+                order by v.secret_id, v.version
+                limit :limit
+                """)
+                .param("afterSecret", after.map(ref -> ref.secretId().value()).orElse(null))
+                .param("afterVersion", after.map(SecretVersionRef::version).orElse(null))
+                .param("limit", limit)
+                .query((row, number) -> toVersion(SecretPath.of(row.getString("path")), row))
+                .list();
+    }
+
+    @Override
+    public boolean replaceSealed(SecretVersion version, byte[] ciphertext, WrappedDataKey wrapped) {
+        // Matching the old wrapped key makes this a no-op on a version deleted or rewritten in the meantime.
+        return jdbc.sql("""
+                update secret_version set ciphertext = :ciphertext, wrapped_dek = :resealed, kek_key_id = :kekKeyId
+                where secret_id = :id and version = :version and wrapped_dek = :wrapped
+                """)
+                .param("ciphertext", ciphertext)
+                .param("resealed", wrapped.bytes())
+                .param("kekKeyId", wrapped.kekKeyId())
+                .param("id", version.id().value())
+                .param("version", version.version())
+                .param("wrapped", version.wrappedKey().bytes())
+                .update() == 1;
+    }
+
+    @Override
     public boolean replaceWrappedKey(SecretVersion version, WrappedDataKey rewrapped) {
         // Matching the old wrapped key makes this a no-op on a version deleted or rewritten in the meantime.
         return jdbc.sql("""

@@ -183,6 +183,24 @@ VAULT_URL=http://localhost:8080 VAULT_ADMIN_API_KEY="$ADMIN_KEY" ./scripts/destr
 No reinício seguinte, o cofre vê que a chave sumiu e registra a destruição. Desabilitar e destruir entram na
 trilha de auditoria.
 
+### Incidente: a chave mestra pode ter vazado
+
+Re-embrulhar não basta, porque quem tem a KEK antiga e um dump do banco já tem as DEKs. Depois de promover uma
+chave nova e reiniciar o cofre, um admin dispara o fluxo de incidente (ADR-0002, T3):
+
+```bash
+curl -s -X POST http://localhost:8080/v1/admin/kek/incident -H "Authorization: Bearer $ADMIN_KEY"
+curl -s http://localhost:8080/v1/admin/kek/incident -H "Authorization: Bearer $ADMIN_KEY"
+```
+
+Cada versão guardada ganha uma DEK nova e é recifrada, em lotes retomáveis, e o custo é proporcional ao volume de
+dados. Iniciar o incidente encerra uma rotação de rotina em curso, e uma rotação não começa enquanto ele roda
+(409). Quando o status chega a `finished`, `affectedPaths` lista os caminhos cujos donos devem trocar o valor na
+origem. A lista traz só caminhos, nunca valores. Início, fim e cada caminho entram na trilha de auditoria.
+
+A chave vazada precisa continuar no keyset até o fim, porque é ela que abre as DEKs antigas. `skipped` conta as
+versões que não abriram e por isso mantêm a DEK antiga. Qualquer valor diferente de 0 pede investigação.
+
 As regras da ADR-0003 ficam em `src/test/java/.../architecture/`. Cada regra tem um fixture que a
 viola de propósito, e o teste exige que ela reprove: uma regra que não pega nada não passa.
 

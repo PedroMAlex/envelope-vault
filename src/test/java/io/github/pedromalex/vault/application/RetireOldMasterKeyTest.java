@@ -193,12 +193,12 @@ class RetireOldMasterKeyTest {
 
     @Test
     void theGraceCannotBeNegative() {
-        assertThatThrownBy(() -> new RotateMasterKey(rotations, retiredKeys, secrets, wrapper, audit, clock, 2,
+        assertThatThrownBy(() -> new RotateMasterKey(rotations, retiredKeys, new Fakes.MasterKeyIncidents(), secrets, wrapper, audit, clock, 2,
                 Duration.ofSeconds(-1))).isInstanceOf(IllegalArgumentException.class);
     }
 
     private RotateMasterKey rotation() {
-        return new RotateMasterKey(rotations, retiredKeys, secrets, wrapper, audit, clock, 2, GRACE);
+        return new RotateMasterKey(rotations, retiredKeys, new Fakes.MasterKeyIncidents(), secrets, wrapper, audit, clock, 2, GRACE);
     }
 
     private void promoteNewKeyAndRotate() {

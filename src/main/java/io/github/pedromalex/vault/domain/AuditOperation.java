@@ -2,8 +2,8 @@ package io.github.pedromalex.vault.domain;
 
 /**
  * What a client did, as the audit trail records it (T6): one of its own secret operations, or an admin
- * operation: on another client, or a master key rotation and the retirement
- * of the KEK key it moved away from. The names are part of the MAC input.
+ * operation: on another client, or a master key rotation, the retirement
+ * of the KEK key it moved away from, or the response to a leaked master key and the paths it affected. The names are part of the MAC input.
  */
 public enum AuditOperation {
     READ,
@@ -17,5 +17,8 @@ public enum AuditOperation {
     START_KEK_ROTATION,
     FINISH_KEK_ROTATION,
     DISABLE_KEK_KEY,
-    DESTROY_KEK_KEY
+    DESTROY_KEK_KEY,
+    START_KEK_INCIDENT,
+    FINISH_KEK_INCIDENT,
+    INCIDENT_AFFECTED_PATH
 }
