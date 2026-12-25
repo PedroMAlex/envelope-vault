@@ -39,6 +39,14 @@ public record SecretPath(String value) {
         }
     }
 
+    /**
+     * True if this path is the prefix itself or lies under it, segment by segment: {@code payments}
+     * contains {@code payments/stripe-key} but not {@code payments-old/root} (threat T4).
+     */
+    public boolean isWithin(SecretPath prefix) {
+        return value.equals(prefix.value) || value.startsWith(prefix.value + "/");
+    }
+
     @Override
     public String toString() {
         return value;

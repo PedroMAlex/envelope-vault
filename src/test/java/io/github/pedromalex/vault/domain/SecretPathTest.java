@@ -37,6 +37,24 @@ class SecretPathTest {
         assertThat(SecretPath.of("Payments/key")).isNotEqualTo(SecretPath.of("payments/key"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"payments/stripe-key", "payments/a/b", "payments"})
+    void isWithinAPrefixWhenItsFirstSegmentsMatch(String path) {
+        assertThat(SecretPath.of(path).isWithin(SecretPath.of("payments"))).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"payments-old/key", "paymentsx", "pay/ments", "other/payments"})
+    void isNotWithinAPrefixThatOnlyMatchesAsText(String path) {
+        assertThat(SecretPath.of(path).isWithin(SecretPath.of("payments"))).isFalse();
+    }
+
+    @Test
+    void underscoreInAPrefixIsALiteralCharacter() {
+        assertThat(SecretPath.of("teamX1/key").isWithin(SecretPath.of("team_1"))).isFalse();
+        assertThat(SecretPath.of("team_1/key").isWithin(SecretPath.of("team_1"))).isTrue();
+    }
+
     @Test
     void rejectionMessageDoesNotEchoTheInput() {
         assertThatThrownBy(() -> SecretPath.of("<script>/..")).hasMessageNotContaining("<script>");

@@ -7,6 +7,7 @@ import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SecretRepository;
+import io.github.pedromalex.vault.domain.SecretSummary;
 import io.github.pedromalex.vault.domain.SecretVersion;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import io.github.pedromalex.vault.domain.ValueCipher;
@@ -15,6 +16,7 @@ import io.github.pedromalex.vault.domain.WrappedDataKey;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +69,20 @@ final class Fakes {
         @Override
         public Optional<SecretVersion> findVersion(SecretPath path, int version) {
             return Optional.ofNullable(versions.get(path)).map(all -> all.get(version));
+        }
+
+        @Override
+        public List<SecretSummary> list(Optional<SecretPath> prefix) {
+            return versions.entrySet().stream()
+                    .filter(entry -> prefix.map(entry.getKey()::isWithin).orElse(true))
+                    .sorted(Map.Entry.comparingByKey(Comparator.comparing(SecretPath::value)))
+                    .map(entry -> new SecretSummary(entry.getKey(), List.copyOf(entry.getValue().keySet())))
+                    .toList();
+        }
+
+        @Override
+        public boolean delete(SecretPath path) {
+            return versions.remove(path) != null;
         }
 
         SecretVersion latest(SecretPath path) {
