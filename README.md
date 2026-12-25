@@ -138,6 +138,28 @@ curl -s -X POST http://localhost:8080/v1/bootstrap \
 O bootstrap funciona uma vez só. Depois dele, o arquivo do token pode e deve ser apagado. Sem
 `VAULT_BOOTSTRAP_TOKEN_PATH`, o bootstrap fica desligado.
 
+### Clientes e API keys
+
+Toda rota exige `Authorization: Bearer evk_…`, menos `/actuator/health` e o bootstrap. Sem chave, ou com
+uma chave inválida ou revogada, a resposta é sempre o mesmo 401. A chave de `admin` cadastra e revoga
+clientes, mas não lê nem escreve segredos (403); a chave de `client` usa só as rotas de segredo.
+
+```bash
+# Com a chave do admin: cadastra um cliente e recebe a API key dele, uma única vez
+curl -s -X POST http://localhost:8080/v1/admin/clients \
+  -H "Authorization: Bearer $ADMIN_KEY" \
+  -H "Content-Type: application/json" -d '{"name": "billing", "scope": "client"}'
+
+# Com a chave do cliente: grava e lê um segredo
+curl -s -X PUT http://localhost:8080/v1/secrets/payments/stripe-key \
+  -H "Authorization: Bearer $CLIENT_KEY" \
+  -H "Content-Type: application/json" -d '{"value": "..."}'
+
+# Com a chave do admin: revoga a chave do cliente; vale já na requisição seguinte
+curl -s -X DELETE http://localhost:8080/v1/admin/clients/$CLIENT_ID/key \
+  -H "Authorization: Bearer $ADMIN_KEY"
+```
+
 As regras da ADR-0003 ficam em `src/test/java/.../architecture/`. Cada regra tem um fixture que a
 viola de propósito, e o teste exige que ela reprove: uma regra que não pega nada não passa.
 

@@ -2,6 +2,7 @@ package io.github.pedromalex.vault.adapters.in.web;
 
 import io.github.pedromalex.vault.domain.BootstrapRefusedException;
 import io.github.pedromalex.vault.domain.ClientNameTakenException;
+import io.github.pedromalex.vault.domain.ClientNotFoundException;
 import io.github.pedromalex.vault.domain.InvalidSecretPathException;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
@@ -58,6 +59,16 @@ class ApiErrors {
     @ExceptionHandler(ClientNameTakenException.class)
     ResponseEntity<ErrorBody> clientNameTaken() {
         return error(HttpStatus.CONFLICT, "name_taken", "a client with this name already exists");
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    ResponseEntity<ErrorBody> forbidden() {
+        return error(HttpStatus.FORBIDDEN, "forbidden", "this API key may not use this route");
+    }
+
+    @ExceptionHandler(ClientNotFoundException.class)
+    ResponseEntity<ErrorBody> clientNotFound() {
+        return error(HttpStatus.NOT_FOUND, "not_found", "no client with this id");
     }
 
     @ExceptionHandler(SecretNotFoundException.class)

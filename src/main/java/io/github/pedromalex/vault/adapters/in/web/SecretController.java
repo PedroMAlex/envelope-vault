@@ -4,6 +4,7 @@ import io.github.pedromalex.vault.application.DeleteSecret;
 import io.github.pedromalex.vault.application.ListSecrets;
 import io.github.pedromalex.vault.application.ReadSecret;
 import io.github.pedromalex.vault.application.StoreSecret;
+import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.SecretPath;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.nio.charset.StandardCharsets;
@@ -25,9 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
  * the latest one, {@code GET ...?version=n} reads a specific one, and {@code DELETE} removes the secret
  * with every version. {@code GET /v1/secrets?prefix=payments} lists paths and version numbers.
  *
- * <p>Not authenticated yet: API keys arrive in week 3 (#17), and nothing is released before that.
+ * <p>Only keys with the {@code client} scope reach these routes: an admin manages clients but never sees a
+ * secret value (separation of duties).
  */
 @RestController
+@RequiresScope(ClientScope.CLIENT)
 @RequestMapping("/v1/secrets")
 public class SecretController {
 

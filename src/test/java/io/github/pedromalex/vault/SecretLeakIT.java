@@ -3,7 +3,7 @@ package io.github.pedromalex.vault;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.pedromalex.vault.support.IntegrationTest;
-import io.github.pedromalex.vault.support.TestBootstrap;
+import io.github.pedromalex.vault.support.TestClients;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -54,8 +54,12 @@ class SecretLeakIT {
     @Autowired
     private LoggingSystem loggingSystem;
 
+    /** The key sent with each request: a client key for secrets, the admin key for admin routes. */
+    private String apiKey;
+
     @BeforeEach
-    void logEverythingTheVaultAndSpringWebSay() {
+    void logEverythingTheVaultAndSpringWebSay() throws Exception {
+        apiKey = TestClients.register(port, "client").apiKey();
         VERBOSE_LOGGERS.forEach(name -> loggingSystem.setLogLevel(name, LogLevel.TRACE));
     }
 
@@ -111,18 +115,33 @@ class SecretLeakIT {
         }
     }
 
+    /** Neither when the key is issued, nor when it is sent, accepted, refused for its scope or revoked. */
     @Test
-    void anIssuedApiKeyNeverReachesTheLog(CapturedOutput output) throws Exception {
-        TestBootstrap.firstBootstrap(port);
+    void anApiKeyNeverReachesTheLog(CapturedOutput output) throws Exception {
+        String adminKey = TestClients.adminKey(port);
         String name = "leak-" + UUID.randomUUID().toString().substring(0, 8);
 
+        apiKey = adminKey;
         HttpResponse<String> issued = send("POST", "/v1/admin/clients", "application/json",
                 "{\"name\": \"" + name + "\", \"scope\": \"client\"}");
-        Matcher apiKey = Pattern.compile("\"apiKey\":\"([^\"]+)\"").matcher(issued.body());
-
+        Matcher key = Pattern.compile("\"apiKey\":\"([^\"]+)\"").matcher(issued.body());
+        Matcher id = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(issued.body());
         assertThat(issued.statusCode()).isEqualTo(201);
-        assertThat(apiKey.find()).isTrue();
-        assertThat(output.getAll()).contains("/v1/admin/clients").doesNotContain(apiKey.group(1));
+        assertThat(key.find()).isTrue();
+        assertThat(id.find()).isTrue();
+
+        apiKey = key.group(1);
+        expectStatus(send("GET", "/v1/secrets?prefix=leak"), 200);
+        expectStatus(send("POST", "/v1/admin/clients", "application/json", "{\"name\": \"x\", \"scope\": \"admin\"}"), 403);
+        apiKey = adminKey;
+        expectStatus(send("DELETE", "/v1/admin/clients/" + id.group(1) + "/key"), 204);
+        apiKey = key.group(1);
+        expectStatus(send("GET", "/v1/secrets"), 401);
+
+        assertThat(output.getAll()).contains("/v1/admin/clients").doesNotContain(key.group(1)).doesNotContain(adminKey);
+        for (HttpResponse<String> response : mustNotCarryTheValue) {
+            assertThat(response.body()).doesNotContain(key.group(1)).doesNotContain(adminKey);
+        }
     }
 
     private void expectStatus(HttpResponse<String> response, int status) {
@@ -140,6 +159,7 @@ class SecretLeakIT {
 
     private HttpResponse<String> send(String method, String pathAndQuery) throws Exception {
         return http.send(HttpRequest.newBuilder(uri(pathAndQuery))
+                        .header("Authorization", "Bearer " + apiKey)
                         .method(method, HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
     }
@@ -147,6 +167,7 @@ class SecretLeakIT {
     private HttpResponse<String> send(String method, String pathAndQuery, String contentType, String body)
             throws Exception {
         return http.send(HttpRequest.newBuilder(uri(pathAndQuery))
+                        .header("Authorization", "Bearer " + apiKey)
                         .header("Content-Type", contentType)
                         .method(method, HttpRequest.BodyPublishers.ofString(body))
                         .build(),

@@ -1,5 +1,7 @@
 package io.github.pedromalex.vault.domain;
 
+import java.util.Optional;
+
 /** Stores clients. Sees only the hash of each key. */
 public interface ClientRepository {
 
@@ -13,4 +15,14 @@ public interface ClientRepository {
      * @throws BootstrapRefusedException if the bootstrap was already done
      */
     void createFirstAdmin(Client admin);
+
+    /** The client that owns this key, unless the key was revoked. */
+    Optional<Client> findActiveByKeyHash(ApiKeyHash keyHash);
+
+    /**
+     * Revokes the client's key, so it no longer authenticates. Revoking an already revoked key changes nothing.
+     *
+     * @return false if no client has this id
+     */
+    boolean revoke(ClientId id);
 }
