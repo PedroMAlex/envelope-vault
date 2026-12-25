@@ -47,13 +47,25 @@ public class SecretController {
         this.deleteSecret = deleteSecret;
     }
 
+    /**
+     * Spring prints request and response objects at TRACE level, so these records mask the value in
+     * {@code toString()} (T7). Jackson reads and writes the components, not {@code toString()}.
+     */
     record StoreRequest(String value) {
+        @Override
+        public String toString() {
+            return "StoreRequest[value=***]";
+        }
     }
 
     record StoredResponse(String path, int version) {
     }
 
     record SecretResponse(String path, int version, String value) {
+        @Override
+        public String toString() {
+            return "SecretResponse[path=" + path + ", version=" + version + ", value=***]";
+        }
     }
 
     record SummaryResponse(String path, List<Integer> versions) {
