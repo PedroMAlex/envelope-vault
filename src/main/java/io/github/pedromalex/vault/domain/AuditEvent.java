@@ -40,6 +40,15 @@ public record AuditEvent(ClientId client, AuditOperation operation, Optional<Sec
                 Optional.of(Objects.requireNonNull(subject, "subject")), Optional.ofNullable(policy), outcome);
     }
 
+    /**
+     * A secret path the response to a leaked master key affected, recorded on behalf of the admin who started it.
+     * The path tells its owner to change the value at the source; the value itself never enters the trail.
+     */
+    public static AuditEvent incidentAffectedPath(ClientId admin, SecretPath path) {
+        return new AuditEvent(admin, AuditOperation.INCIDENT_AFFECTED_PATH, Optional.of(path), Optional.empty(),
+                Optional.empty(), Optional.empty(), AuditOutcome.ALLOWED);
+    }
+
     /** An admin operation on the master key, such as starting a rotation. */
     public static AuditEvent masterKey(ClientId admin, AuditOperation operation) {
         return new AuditEvent(admin, operation, Optional.empty(), Optional.empty(), Optional.empty(),

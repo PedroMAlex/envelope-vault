@@ -36,6 +36,18 @@ public interface SecretRepository {
     List<SecretVersion> findWrappedByOtherKeys(int keyId, Optional<SecretVersionRef> after, int limit);
 
     /**
+     * Up to {@code limit} versions, whatever key wraps them, in the same fixed order, starting after {@code after}.
+     * What the response to a leaked master key walks through.
+     */
+    List<SecretVersion> findAfter(Optional<SecretVersionRef> after, int limit);
+
+    /**
+     * Swaps the ciphertext and the wrapped data key of a version together, as a new data key needs both. False,
+     * changing nothing, if the version is gone or no longer holds the wrapped key it was read with.
+     */
+    boolean replaceSealed(SecretVersion version, byte[] ciphertext, WrappedDataKey wrapped);
+
+    /**
      * Swaps the wrapped data key of a version and leaves its ciphertext alone. False, changing nothing, if the
      * version is gone or no longer holds the wrapped key it was read with.
      */

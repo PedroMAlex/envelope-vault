@@ -16,6 +16,8 @@ import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
+import io.github.pedromalex.vault.domain.MasterKeyIncident;
+import io.github.pedromalex.vault.domain.MasterKeyIncidentRepository;
 import io.github.pedromalex.vault.domain.MasterKeyRotation;
 import io.github.pedromalex.vault.domain.MasterKeyRotationRepository;
 import io.github.pedromalex.vault.domain.PathPolicy;
@@ -268,6 +270,30 @@ final class Fakes {
         }
 
         @Override
+        public List<SecretVersion> findAfter(Optional<SecretVersionRef> after, int limit) {
+            calls++;
+            return versions.values().stream()
+                    .flatMap(all -> all.values().stream())
+                    .filter(version -> after.map(cursor -> BATCH_ORDER.compare(version.ref(), cursor) > 0).orElse(true))
+                    .sorted(Comparator.comparing(SecretVersion::ref, BATCH_ORDER))
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public boolean replaceSealed(SecretVersion version, byte[] ciphertext, WrappedDataKey wrapped) {
+            calls++;
+            TreeMap<Integer, SecretVersion> all = versions.get(version.path());
+            SecretVersion stored = all == null ? null : all.get(version.version());
+            if (stored == null || !Arrays.equals(stored.wrappedKey().bytes(), version.wrappedKey().bytes())) {
+                return false;
+            }
+            all.put(version.version(), new SecretVersion(stored.id(), stored.path(), stored.version(), ciphertext,
+                    wrapped));
+            return true;
+        }
+
+        @Override
         public boolean replaceWrappedKey(SecretVersion version, WrappedDataKey rewrapped) {
             calls++;
             TreeMap<Integer, SecretVersion> all = versions.get(version.path());
@@ -413,6 +439,43 @@ final class Fakes {
         @Override
         public void save(MasterKeyRotation rotation) {
             latest = rotation;
+        }
+    }
+
+    /** The latest master key incident and its affected paths in memory; the lock is a no-op. */
+    static final class MasterKeyIncidents implements MasterKeyIncidentRepository {
+
+        MasterKeyIncident latest;
+        final Set<SecretPath> affected = new HashSet<>();
+
+        @Override
+        public Optional<MasterKeyIncident> lock() {
+            return find();
+        }
+
+        @Override
+        public Optional<MasterKeyIncident> find() {
+            return Optional.ofNullable(latest);
+        }
+
+        @Override
+        public void save(MasterKeyIncident incident) {
+            latest = incident;
+        }
+
+        @Override
+        public void addAffectedPath(SecretPath path) {
+            affected.add(path);
+        }
+
+        @Override
+        public List<SecretPath> affectedPaths() {
+            return affected.stream().sorted(Comparator.comparing(SecretPath::value)).toList();
+        }
+
+        @Override
+        public void clearAffectedPaths() {
+            affected.clear();
         }
     }
 

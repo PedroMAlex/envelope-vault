@@ -4,6 +4,9 @@ import io.github.pedromalex.vault.domain.AuditEvent;
 import io.github.pedromalex.vault.domain.AuditOperation;
 import io.github.pedromalex.vault.domain.DataKey;
 import io.github.pedromalex.vault.domain.DataKeyWrapper;
+import io.github.pedromalex.vault.domain.MasterKeyIncident;
+import io.github.pedromalex.vault.domain.MasterKeyIncidentInProgressException;
+import io.github.pedromalex.vault.domain.MasterKeyIncidentRepository;
 import io.github.pedromalex.vault.domain.MasterKeyRotation;
 import io.github.pedromalex.vault.domain.MasterKeyRotationRepository;
 import io.github.pedromalex.vault.domain.RetiredMasterKey;
@@ -37,6 +40,7 @@ public class RotateMasterKey {
 
     private final MasterKeyRotationRepository rotations;
     private final RetiredMasterKeyRepository retiredKeys;
+    private final MasterKeyIncidentRepository incidents;
     private final SecretRepository secrets;
     private final DataKeyWrapper wrapper;
     private final AuditTrail audit;
@@ -45,7 +49,7 @@ public class RotateMasterKey {
     private final Duration destructionGrace;
 
     public RotateMasterKey(MasterKeyRotationRepository rotations, RetiredMasterKeyRepository retiredKeys,
-            SecretRepository secrets, DataKeyWrapper wrapper, AuditTrail audit, Clock clock, int batchSize,
+            MasterKeyIncidentRepository incidents, SecretRepository secrets, DataKeyWrapper wrapper, AuditTrail audit, Clock clock, int batchSize,
             Duration destructionGrace) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("a batch holds at least one version");
@@ -55,6 +59,7 @@ public class RotateMasterKey {
         }
         this.rotations = rotations;
         this.retiredKeys = retiredKeys;
+        this.incidents = incidents;
         this.secrets = secrets;
         this.wrapper = wrapper;
         this.audit = audit;
@@ -68,10 +73,15 @@ public class RotateMasterKey {
      * so a retried request is harmless. One still running towards an older primary is closed first, so every start in
      * the audit trail has its end. Every key that still wraps data keys starts its way out; the new primary, if an
      * earlier rotation had retired it, is kept.
+     *
+     * @throws MasterKeyIncidentInProgressException while the response to a leaked master key runs
      */
     public MasterKeyRotationProgress start(AuthenticatedClient admin) {
         int primary = wrapper.primaryKeyId();
         Optional<MasterKeyRotation> latest = rotations.lock();
+        if (incidents.find().filter(MasterKeyIncident::running).isPresent()) {
+            throw new MasterKeyIncidentInProgressException();
+        }
         if (latest.isPresent() && latest.get().runningTowards(primary)) {
             return progress();
         }

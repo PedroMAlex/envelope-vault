@@ -5,6 +5,8 @@ import io.github.pedromalex.vault.domain.ClientNameTakenException;
 import io.github.pedromalex.vault.domain.ClientNotFoundException;
 import io.github.pedromalex.vault.domain.InvalidPathPolicyException;
 import io.github.pedromalex.vault.domain.InvalidSecretPathException;
+import io.github.pedromalex.vault.domain.MasterKeyIncidentInProgressException;
+import io.github.pedromalex.vault.domain.NoNewMasterKeyException;
 import io.github.pedromalex.vault.domain.PolicyNotFoundException;
 import io.github.pedromalex.vault.domain.SecretAlreadyExistsException;
 import io.github.pedromalex.vault.domain.SecretIntegrityException;
@@ -66,6 +68,18 @@ class ApiErrors {
     @ExceptionHandler(ClientNameTakenException.class)
     ResponseEntity<ErrorBody> clientNameTaken() {
         return error(HttpStatus.CONFLICT, "name_taken", "a client with this name already exists");
+    }
+
+    @ExceptionHandler(MasterKeyIncidentInProgressException.class)
+    ResponseEntity<ErrorBody> incidentInProgress() {
+        return error(HttpStatus.CONFLICT, "incident_in_progress",
+                "a master key incident is running; start the rotation after it ends");
+    }
+
+    @ExceptionHandler(NoNewMasterKeyException.class)
+    ResponseEntity<ErrorBody> noNewMasterKey() {
+        return error(HttpStatus.CONFLICT, "no_new_master_key",
+                "add a new key to the master keyset, promote it and restart the vault before starting an incident");
     }
 
     @ExceptionHandler(ForbiddenException.class)

@@ -231,7 +231,7 @@ class RotateMasterKeyTest {
     }
 
     private RotateMasterKey rotation() {
-        return new RotateMasterKey(rotations, retiredKeys, secrets, wrapper, audit, Fakes.fixedClock(),
+        return new RotateMasterKey(rotations, retiredKeys, new Fakes.MasterKeyIncidents(), secrets, wrapper, audit, Fakes.fixedClock(),
                 BATCH_SIZE, java.time.Duration.ofDays(7));
     }
 
