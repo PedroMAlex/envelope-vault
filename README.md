@@ -29,6 +29,7 @@ As decisões estão escritas antes do código e o código segue elas:
 | [ADR-0002](docs/adr/0002-armazenamento-e-rotacao-da-chave-mestra.md) | Armazenamento e rotação da chave mestra |
 | [ADR-0003](docs/adr/0003-clean-architecture-verificada-pelo-archunit.md) | Clean Architecture verificada pelo ArchUnit |
 | [ADR-0004](docs/adr/0004-trilha-de-auditoria-com-hmac-e-ancora.md) | Trilha de auditoria com cadeia de HMAC e âncora no log |
+| [ADR-0005](docs/adr/0005-console-web-com-sessao-bff.md) | Console web servido pelo cofre, com sessão no servidor (proposta) |
 | [Questionamento da Fase 2](docs/notas/questionamento-fase-2.md) | As 19 perguntas que testaram o desenho e o que elas mudaram |
 
 A maior parte do código é escrita por agentes de IA, sempre por pull request revisado por um humano.
