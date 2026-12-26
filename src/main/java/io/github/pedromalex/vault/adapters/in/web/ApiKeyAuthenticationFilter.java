@@ -74,16 +74,13 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             RateLimits.writeTooManyRequests(response, addressBlocked.get());
             return;
         }
-        // A Bearer key wins: machine clients never depend on a cookie. Without one, a console session may stand in.
+        // The key is always checked, with no branch around it: a missing header simply authenticates nobody. Only
+        // without a Bearer header may a console session stand in, so a wrong key never falls back to a cookie.
         String bearer = bearerToken(request);
-        Optional<FoundSession> session = Optional.empty();
-        Optional<AuthenticatedClient> client;
-        if (bearer != null) {
-            client = authenticateClient.authenticate(bearer);
-        } else {
-            session = activeSession(request);
-            client = session.flatMap(found -> authenticateClient.reload(found.client()));
-        }
+        Optional<AuthenticatedClient> byKey = authenticateClient.authenticate(bearer);
+        Optional<FoundSession> session = bearer == null ? activeSession(request) : Optional.empty();
+        Optional<AuthenticatedClient> bySession = session.flatMap(found -> authenticateClient.reload(found.client()));
+        Optional<AuthenticatedClient> client = byKey.or(() -> bySession);
         if (client.isEmpty()) {
             writeUnauthorized(response);
             return;

@@ -172,6 +172,19 @@ class SessionApiIT {
         assertThat(both.statusCode()).isEqualTo(401);
     }
 
+    /** A wrong key is a wrong key: it never falls back to the session cookie that came along. */
+    @Test
+    void anInvalidBearerKeyIsNotRescuedByAValidCookie() throws Exception {
+        String cookie = login(TestClients.register(port, "admin").apiKey());
+
+        HttpResponse<String> response = http.send(request("GET", "/v1/admin/clients")
+                .header("Authorization", "Bearer not-a-key").header("Cookie", "__Host-evs=" + cookie).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.body()).isEqualTo(UNAUTHORIZED_BODY);
+    }
+
     @Test
     void apiKeysKeepWorkingAsBefore() throws Exception {
         assertThat(send("GET", "/v1/admin/clients", TestClients.adminKey(port), null).statusCode()).isEqualTo(200);
