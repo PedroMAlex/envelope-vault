@@ -1,10 +1,12 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.AuditConsoleAccess;
 import io.github.pedromalex.vault.application.AuthenticatedClient;
 import io.github.pedromalex.vault.domain.ClientScope;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Optional;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -22,6 +24,8 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *
  * <p>A console session (ADR-0005) reaches only admin routes: anywhere else it answers as if nothing was presented,
  * so it never stands in for a client key. The login takes an admin key only, and the session routes a session only.
+ * A login refused here came with a valid key or session, so the filter already took back the address's attempt: it
+ * is counted again as an authentication failure (T9) and recorded in the audit trail with its client (ADR-0005).
  *
  * <p>Through a session, every request other than {@code GET} and {@code HEAD} also needs the session's CSRF token in
  * {@code X-CSRF-Token} and the vault's own {@code Origin} (ADR-0005, decision 4; T11), or it is 403 before reaching the
@@ -34,9 +38,13 @@ class ScopeInterceptor implements HandlerInterceptor {
     private static final String CSRF_HEADER = "X-CSRF-Token";
 
     private final ConsoleSessions sessions;
+    private final RateLimits rateLimits;
+    private final AuditConsoleAccess audit;
 
-    ScopeInterceptor(ConsoleSessions sessions) {
+    ScopeInterceptor(ConsoleSessions sessions, RateLimits rateLimits, AuditConsoleAccess audit) {
         this.sessions = sessions;
+        this.rateLimits = rateLimits;
+        this.audit = audit;
     }
 
     @Override
@@ -59,7 +67,12 @@ class ScopeInterceptor implements HandlerInterceptor {
         // The order matters: the session rules come before the scope check, so a session is never told "forbidden"
         // (403) where a missing credential would be told "unauthorized" (401).
         if (method.hasMethodAnnotation(SessionLogin.class)) {
-            return allowedOr401(response, !bySession && client.scope() == ClientScope.ADMIN);
+            boolean allowed = !bySession && client.scope() == ClientScope.ADMIN;
+            if (!allowed) {
+                rateLimits.authenticationFailed(request.getRemoteAddr());
+                audit.sessionRefused(Optional.of(client.id()));
+            }
+            return allowedOr401(response, allowed);
         }
         if (method.hasMethodAnnotation(RequiresSession.class)) {
             return bySession ? counted(request, response, method, session) : allowedOr401(response, false);

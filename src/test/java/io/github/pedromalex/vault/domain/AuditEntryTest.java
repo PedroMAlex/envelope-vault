@@ -57,6 +57,22 @@ class AuditEntryTest {
                         + "00000002" + "0707");
     }
 
+    /** ADR-0005: a refused login by a key that matched nobody fits the same layout, with the nil UUID as client. */
+    @Test
+    void aRefusedLoginOfAnUnknownClientEncodesTheNilUuidInTheSameLayout() {
+        AuditEvent refused = AuditEvent.sessionRefused(ClientId.UNKNOWN);
+
+        byte[] input = AuditEntry.macInput(5, AT, refused, PREVIOUS);
+
+        assertThat(HexFormat.of().formatHex(input)).isEqualTo(
+                "01" + "0000000000000005" + "000664c85e642a40"
+                        + "0000000000000000" + "0000000000000000"                // unknown client
+                        + "0000000c" + "4f50454e5f53455353494f4e"              // "OPEN_SESSION"
+                        + "00" + "00" + "00" + "00"                            // no path, version, subject, policy
+                        + "00000006" + "44454e494544"                          // "DENIED"
+                        + "00000002" + "0707");
+    }
+
     @Test
     void everyFieldChangesTheMacInput() {
         byte[] base = AuditEntry.macInput(5, AT, READ, PREVIOUS);

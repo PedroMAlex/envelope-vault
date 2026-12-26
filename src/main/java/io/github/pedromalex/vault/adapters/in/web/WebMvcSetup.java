@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.AuditConsoleAccess;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
@@ -10,14 +11,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 class WebMvcSetup implements WebMvcConfigurer {
 
     private final ConsoleSessions sessions;
+    private final RateLimits rateLimits;
+    private final AuditConsoleAccess audit;
 
-    WebMvcSetup(ConsoleSessions sessions) {
+    WebMvcSetup(ConsoleSessions sessions, RateLimits rateLimits, AuditConsoleAccess audit) {
         this.sessions = sessions;
+        this.rateLimits = rateLimits;
+        this.audit = audit;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new ScopeInterceptor(sessions));
+        registry.addInterceptor(new ScopeInterceptor(sessions, rateLimits, audit));
     }
 
     /**

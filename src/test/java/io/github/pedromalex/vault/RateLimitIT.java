@@ -110,6 +110,35 @@ class RateLimitIT {
         assertThat(get(fresh, address).statusCode()).isEqualTo(200);
     }
 
+    /** ADR-0005: a refused console login is an authentication failure, even when the key itself is valid. */
+    @Test
+    void refusedConsoleLoginsFromOneAddressGet429AfterTheLimit() throws Exception {
+        String clientKey = TestClients.register(port, "client").apiKey();
+        String adminKey = TestClients.register(port, "admin").apiKey();
+        String address = newAddress();
+        for (int i = 0; i < 3; i++) {
+            assertThat(login(clientKey, address).statusCode()).as("refusal %d", i + 1).isEqualTo(401);
+        }
+
+        HttpResponse<String> blocked = login(adminKey, address);
+
+        assertThat(blocked.statusCode()).isEqualTo(429);
+        assertThat(blocked.body()).isEqualTo(TOO_MANY_BODY);
+        assertThat(blocked.headers().firstValue("Set-Cookie")).isEmpty();
+        assertThat(login(adminKey, newAddress()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void loginsWithAWrongKeyFromOneAddressGet429AfterTheLimit() throws Exception {
+        String adminKey = TestClients.register(port, "admin").apiKey();
+        String address = newAddress();
+        for (int i = 0; i < 3; i++) {
+            assertThat(login(WRONG_KEY, address).statusCode()).as("refusal %d", i + 1).isEqualTo(401);
+        }
+
+        assertThat(login(adminKey, address).statusCode()).isEqualTo(429);
+    }
+
     @Test
     void aCallerThatIsNotATrustedProxyCannotChooseItsAddress() throws Exception {
         String key = TestClients.register(port, "client").apiKey();
@@ -126,6 +155,15 @@ class RateLimitIT {
     /** As the TLS proxy: from IPv4 loopback, the trusted address, naming the caller in X-Forwarded-For. */
     private HttpResponse<String> get(String key, String address) throws Exception {
         return send("127.0.0.1", key, address);
+    }
+
+    private HttpResponse<String> login(String key, String address) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/session"))
+                .header("Authorization", "Bearer " + key)
+                .header("X-Forwarded-For", address)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     /** From IPv6 loopback, which is not trusted, with an X-Forwarded-For the caller made up. */

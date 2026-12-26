@@ -54,4 +54,27 @@ public record AuditEvent(ClientId client, AuditOperation operation, Optional<Sec
         return new AuditEvent(admin, operation, Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), AuditOutcome.ALLOWED);
     }
+
+    /** An admin opening a console session (ADR-0005, decision 6). */
+    public static AuditEvent sessionOpened(ClientId admin) {
+        return session(admin, AuditOperation.OPEN_SESSION, AuditOutcome.ALLOWED);
+    }
+
+    /** An admin closing its console session. A session that times out is nobody's action and records nothing. */
+    public static AuditEvent sessionClosed(ClientId admin) {
+        return session(admin, AuditOperation.CLOSE_SESSION, AuditOutcome.ALLOWED);
+    }
+
+    /**
+     * A refused console login: an opening that was denied. A key that matched no client names
+     * {@link ClientId#UNKNOWN}.
+     */
+    public static AuditEvent sessionRefused(ClientId client) {
+        return session(client, AuditOperation.OPEN_SESSION, AuditOutcome.DENIED);
+    }
+
+    private static AuditEvent session(ClientId client, AuditOperation operation, AuditOutcome outcome) {
+        return new AuditEvent(client, operation, Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), outcome);
+    }
 }

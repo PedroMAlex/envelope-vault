@@ -3,6 +3,7 @@ package io.github.pedromalex.vault.config;
 import io.github.pedromalex.vault.adapters.out.keys.FileBootstrapToken;
 import io.github.pedromalex.vault.adapters.out.persistence.JdbcClientRepository;
 import io.github.pedromalex.vault.adapters.out.persistence.JdbcPolicyRepository;
+import io.github.pedromalex.vault.application.AuditConsoleAccess;
 import io.github.pedromalex.vault.application.AuditTrail;
 import io.github.pedromalex.vault.application.AuthenticateClient;
 import io.github.pedromalex.vault.application.BootstrapAdmin;
@@ -78,6 +79,11 @@ public class ClientsConfiguration {
     @Bean
     RevokeClient revokeClient(ClientRepository repository, AuditTrail audit, AuditedTransactions transactions) {
         return new TransactionalAdminUseCases.Revoke(repository, audit, transactions);
+    }
+
+    @Bean
+    AuditConsoleAccess auditConsoleAccess(AuditTrail audit, AuditedTransactions transactions) {
+        return new TransactionalAdminUseCases.ConsoleAccess(audit, transactions);
     }
 
     // A single read with no audit entry, so it needs no transaction of its own.
