@@ -2,6 +2,7 @@ package io.github.pedromalex.vault.adapters.in.web;
 
 import io.github.pedromalex.vault.application.AuthenticateClient;
 import io.github.pedromalex.vault.application.AuthenticatedClient;
+import io.github.pedromalex.vault.domain.ClientId;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,6 +24,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * puts the authenticated client, with its policies, on the request for {@link ScopeInterceptor} and the controllers. It runs before anything reads
  * the body, so a caller without a valid key gets nothing but the fixed 401.
  *
+ * <p>Without a Bearer key, a console session cookie authenticates instead (ADR-0005). The session gives back only
+ * the client's id, and the client is looked up again, so a revoked key ends its sessions on the next request.
+ * {@link ScopeInterceptor} keeps sessions to the admin routes.
+ *
  * <p>The console's page and assets (ADR-0005) are not {@link RequestPaths#isApi API paths}: they are static and
  * public, so they pass without a key. They carry no data; everything the console shows comes from the API.
  *
@@ -39,6 +44,8 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     /** A literal, not built from the class name, so that {@code @RequestAttribute} can use it. */
     static final String CLIENT_ATTRIBUTE = "io.github.pedromalex.vault.authenticatedClient";
+    /** Set, with the {@link ActiveSession}, when a console session authenticated the request. */
+    static final String SESSION_ATTRIBUTE = "io.github.pedromalex.vault.consoleSession";
     static final String UNAUTHORIZED_BODY = "{\"error\":\"unauthorized\",\"message\":\"a valid API key is required\"}";
 
     /** Exact paths, after the container normalised them. The bootstrap is guarded by its own one-time token. */
@@ -47,10 +54,12 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     private final AuthenticateClient authenticateClient;
     private final RateLimits rateLimits;
+    private final ConsoleSessions sessions;
 
-    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient, RateLimits rateLimits) {
+    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient, RateLimits rateLimits, ConsoleSessions sessions) {
         this.authenticateClient = authenticateClient;
         this.rateLimits = rateLimits;
+        this.sessions = sessions;
     }
 
     @Override
@@ -69,7 +78,13 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             RateLimits.writeTooManyRequests(response, addressBlocked.get());
             return;
         }
-        Optional<AuthenticatedClient> client = authenticateClient.authenticate(bearerToken(request));
+        // The key is always checked, with no branch around it: a missing header simply authenticates nobody. Only
+        // without a Bearer header may a console session stand in, so a wrong key never falls back to a cookie.
+        String bearer = bearerToken(request);
+        Optional<AuthenticatedClient> byKey = authenticateClient.authenticate(bearer);
+        Optional<FoundSession> session = bearer == null ? activeSession(request) : Optional.empty();
+        Optional<AuthenticatedClient> bySession = session.flatMap(found -> authenticateClient.reload(found.client()));
+        Optional<AuthenticatedClient> client = byKey.or(() -> bySession);
         if (client.isEmpty()) {
             writeUnauthorized(response);
             return;
@@ -81,7 +96,17 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(CLIENT_ATTRIBUTE, client.get());
+        session.ifPresent(found -> request.setAttribute(SESSION_ATTRIBUTE, found.active()));
         chain.doFilter(request, response);
+    }
+
+    /** A session found here is only looked at: {@link ScopeInterceptor} counts it as use once it knows the route. */
+    private Optional<FoundSession> activeSession(HttpServletRequest request) {
+        return SessionCookie.read(request).flatMap(token -> sessions.peek(token)
+                .map(found -> new FoundSession(found.client(), new ActiveSession(token, found.expiresAt()))));
+    }
+
+    private record FoundSession(ClientId client, ActiveSession active) {
     }
 
     private static String bearerToken(HttpServletRequest request) {

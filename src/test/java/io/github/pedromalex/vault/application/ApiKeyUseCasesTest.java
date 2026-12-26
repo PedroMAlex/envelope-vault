@@ -29,6 +29,34 @@ class ApiKeyUseCasesTest {
         return new String(issued.key().value().reveal(), UTF_8);
     }
 
+    /** What a console session does on every request: find its client again, by id, as it is now. */
+    @Nested
+    class Reload {
+
+        @Test
+        void anActiveClientComesBackWithItsScopeAndPolicies() {
+            IssuedClient admin = registered("ops", ClientScope.ADMIN);
+
+            assertThat(authenticate.reload(admin.id())).hasValueSatisfying(client -> {
+                assertThat(client.id()).isEqualTo(admin.id());
+                assertThat(client.scope()).isEqualTo(ClientScope.ADMIN);
+            });
+        }
+
+        @Test
+        void aRevokedClientComesBackAsNobody() {
+            IssuedClient admin = registered("ops", ClientScope.ADMIN);
+            revoke.revoke(ADMIN, admin.id());
+
+            assertThat(authenticate.reload(admin.id())).isEmpty();
+        }
+
+        @Test
+        void anUnknownClientComesBackAsNobody() {
+            assertThat(authenticate.reload(ClientId.newId())).isEmpty();
+        }
+    }
+
     @Nested
     class Authentication {
 

@@ -61,6 +61,13 @@ final class ClientFakes {
         }
 
         @Override
+        public Optional<Client> findActiveById(ClientId id) {
+            return clients.values().stream()
+                    .filter(client -> client.id().equals(id) && !revoked.contains(id))
+                    .findFirst();
+        }
+
+        @Override
         public boolean revoke(ClientId id) {
             boolean exists = clients.values().stream().anyMatch(client -> client.id().equals(id));
             if (exists) {

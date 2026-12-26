@@ -1,6 +1,7 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
 import io.github.pedromalex.vault.application.AuthenticatedClient;
+import io.github.pedromalex.vault.domain.ClientScope;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,8 +18,17 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * <p>The Actuator has its own handler mapping, which does not run this interceptor. That is acceptable only
  * because health is the single Actuator endpoint that exists at all (T7): there is no other endpoint a
  * normalised {@code /actuator/health} could be routed to.
+ *
+ * <p>A console session (ADR-0005) reaches only admin routes: anywhere else it answers as if nothing was presented,
+ * so it never stands in for a client key. The login takes an admin key only, and the session routes a session only.
  */
 class ScopeInterceptor implements HandlerInterceptor {
+
+    private final ConsoleSessions sessions;
+
+    ScopeInterceptor(ConsoleSessions sessions) {
+        this.sessions = sessions;
+    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
@@ -33,11 +43,52 @@ class ScopeInterceptor implements HandlerInterceptor {
             ApiKeyAuthenticationFilter.writeUnauthorized(response);
             return false;
         }
+        ActiveSession session = request.getAttribute(ApiKeyAuthenticationFilter.SESSION_ATTRIBUTE)
+                instanceof ActiveSession found ? found : null;
+        boolean bySession = session != null;
         RequiresScope required = requiredScope(method);
+        // The order matters: the session rules come before the scope check, so a session is never told "forbidden"
+        // (403) where a missing credential would be told "unauthorized" (401).
+        if (method.hasMethodAnnotation(SessionLogin.class)) {
+            return allowedOr401(response, !bySession && client.scope() == ClientScope.ADMIN);
+        }
+        if (method.hasMethodAnnotation(RequiresSession.class)) {
+            return bySession ? counted(request, response, method, session) : allowedOr401(response, false);
+        }
+        if (bySession) {
+            boolean adminRoute = required != null && required.value() == ClientScope.ADMIN;
+            // Until the CSRF token of #61 exists, a session only reads: SameSite alone guards no mutation (ADR-0005).
+            boolean reading = isRead(request);
+            return adminRoute && reading ? counted(request, response, method, session) : allowedOr401(response, false);
+        }
         if (required == null || required.value() != client.scope()) {
             throw new ForbiddenException();
         }
         return true;
+    }
+
+    /**
+     * Counts the request as use of the session, now that the route is known; reading the session itself is not use,
+     * or a console polling it would never time out while left alone. A session that ended meanwhile is 401.
+     */
+    private boolean counted(HttpServletRequest request, HttpServletResponse response, HandlerMethod method,
+            ActiveSession session) throws Exception {
+        boolean readingTheSession = method.hasMethodAnnotation(RequiresSession.class) && isRead(request);
+        if (readingTheSession) {
+            return true;
+        }
+        return allowedOr401(response, sessions.touch(session.token()).isPresent());
+    }
+
+    private static boolean isRead(HttpServletRequest request) {
+        return "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
+    }
+
+    private static boolean allowedOr401(HttpServletResponse response, boolean allowed) throws Exception {
+        if (!allowed) {
+            ApiKeyAuthenticationFilter.writeUnauthorized(response);
+        }
+        return allowed;
     }
 
     private static RequiresScope requiredScope(HandlerMethod method) {
