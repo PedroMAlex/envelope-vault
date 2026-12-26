@@ -1,0 +1,90 @@
+name: Frontend
+
+# The console (ADR-0005) checked on its own, with Node only: a lint or type error shows up in under a minute,
+# without waiting for the JDK and the Maven build, which still builds the console into the jar on its own.
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  schedule:
+    # A dependency can turn vulnerable without any change here: the audit runs weekly too, Monday morning.
+    - cron: "41 6 * * 1"
+
+permissions:
+  contents: read
+
+# Same rule as CI: a newer push to a pull request cancels the older run; develop and main keep every run.
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: frontend
+
+# Actions are pinned to a commit SHA, as in ci.yml; Dependabot keeps them current.
+jobs:
+  lint:
+    name: Frontend lint and types
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # npm ci installs exactly what the lockfile pins and fails if package.json disagrees with it (T13).
+      - run: npm ci --no-fund
+      # ESLint with the rules against eval and raw HTML (T10), then its self-test, which proves the rules still bite.
+      - run: npm run lint
+      - run: npx tsc --noEmit
+
+  build:
+    name: Frontend build
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-fund
+      # The type check runs in the lint job; this one only bundles, into target/classes/static as Maven does.
+      - run: npx vite build
+      - name: Keep the built console
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console
+          path: target/classes/static/
+          retention-days: 7
+          if-no-files-found: error
+
+  audit:
+    name: Frontend dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-fund
+      # Every installed package came from the registry as published: signatures, and provenance where it exists (T13).
+      - run: npm audit signatures
+      # What ships to the browser has no known high or critical vulnerability. Build tools are left to Dependabot.
+      - run: npm audit --omit=dev --audit-level=high
