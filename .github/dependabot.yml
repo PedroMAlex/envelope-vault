@@ -16,6 +16,21 @@ updates:
       spring-boot:
         patterns:
           - "org.springframework.boot*"
+  # The console's npm dependencies (T13). Grouped so that one pull request carries a week's updates.
+  - package-ecosystem: npm
+    directory: /frontend
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+    labels: []
+    groups:
+      frontend:
+        patterns:
+          - "*"
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop
