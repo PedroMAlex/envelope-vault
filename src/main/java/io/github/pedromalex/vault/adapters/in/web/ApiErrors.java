@@ -87,6 +87,13 @@ class ApiErrors {
         return error(HttpStatus.FORBIDDEN, "forbidden", "this API key may not use this route");
     }
 
+    // Only a forged request or a console bug ends here, so the answer names what is missing and nothing more (T11).
+    @ExceptionHandler(CsrfRefusedException.class)
+    ResponseEntity<ErrorBody> csrfRefused() {
+        return error(HttpStatus.FORBIDDEN, "csrf_refused",
+                "a session request that changes state needs the X-CSRF-Token header and the vault's Origin");
+    }
+
     @ExceptionHandler(ClientNotFoundException.class)
     ResponseEntity<ErrorBody> clientNotFound() {
         return error(HttpStatus.NOT_FOUND, "not_found", "no client with this id");

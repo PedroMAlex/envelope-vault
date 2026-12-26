@@ -120,7 +120,8 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     /** A session found here is only looked at: {@link ScopeInterceptor} counts it as use once it knows the route. */
     private Optional<FoundSession> activeSession(HttpServletRequest request) {
         return SessionCookie.read(request).flatMap(token -> sessions.peek(token)
-                .map(found -> new FoundSession(found.client(), new ActiveSession(token, found.expiresAt()))));
+                .map(found -> new FoundSession(found.client(),
+                        new ActiveSession(token, found.csrfToken(), found.expiresAt()))));
     }
 
     private static boolean isLogin(HttpServletRequest request, String path) {

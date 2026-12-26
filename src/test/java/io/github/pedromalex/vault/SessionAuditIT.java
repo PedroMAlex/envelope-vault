@@ -44,9 +44,9 @@ class SessionAuditIT {
         TestClients.Issued machine = TestClients.register(port, "client");
         long before = headSequence();
 
-        String cookie = login(console.apiKey(), null);
-        assertThat(login(null, cookie)).isNull();
-        assertThat(send("DELETE", "/v1/session", null, cookie).statusCode()).isEqualTo(204);
+        Login session = login(console.apiKey(), null);
+        assertThat(login(null, session.cookie())).isNull();
+        assertThat(logout(session).statusCode()).isEqualTo(204);
         assertThat(login(machine.apiKey(), null)).isNull();
         assertThat(login(WRONG_KEY, null)).isNull();
 
@@ -72,9 +72,9 @@ class SessionAuditIT {
     @Test
     void aSessionThatIsOnlyReadLeavesNoEntry() throws Exception {
         TestClients.Issued console = TestClients.register(port, "admin");
-        String cookie = login(console.apiKey(), null);
+        Login session = login(console.apiKey(), null);
 
-        assertThat(send("GET", "/v1/session", null, cookie).statusCode()).isEqualTo(200);
+        assertThat(send("GET", "/v1/session", null, session.cookie()).statusCode()).isEqualTo(200);
 
         assertThat(sessionEntries("client=" + console.id(), TestClients.adminKey(port)))
                 .extracting(entry -> entry.get("operation")).containsExactly("OPEN_SESSION");
@@ -83,7 +83,7 @@ class SessionAuditIT {
     @Test
     void whenTheEntryCannotBeWrittenNoSessionOpensOrCloses() throws Exception {
         String key = TestClients.register(port, "admin").apiKey();
-        String open = login(key, null);
+        Login open = login(key, null);
         long headBefore = headSequence();
 
         HttpResponse<String> login;
@@ -92,7 +92,7 @@ class SessionAuditIT {
         breakAuditWrites();
         try {
             login = send("POST", "/v1/session", key, null);
-            logout = send("DELETE", "/v1/session", null, open);
+            logout = logout(open);
             refused = send("POST", "/v1/session", WRONG_KEY, null);
         } finally {
             repairAuditWrites();
@@ -104,11 +104,14 @@ class SessionAuditIT {
         // The refusal cannot be recorded, so it is a failure, never a 401 that leaves no trace.
         assertThat(refused.statusCode()).isEqualTo(500);
         assertThat(headSequence()).isEqualTo(headBefore);
-        assertThat(send("GET", "/v1/session", null, open).statusCode()).isEqualTo(200);
+        assertThat(send("GET", "/v1/session", null, open.cookie()).statusCode()).isEqualTo(200);
     }
 
-    /** @return the session cookie, or null when the login was refused with the usual 401 */
-    private String login(String key, String cookie) throws Exception {
+    private record Login(String cookie, String csrfToken) {
+    }
+
+    /** @return the session cookie and its CSRF token, or null when the login was refused with the usual 401 */
+    private Login login(String key, String cookie) throws Exception {
         HttpResponse<String> response = send("POST", "/v1/session", key, cookie);
         if (response.statusCode() == 401) {
             assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
@@ -116,7 +119,19 @@ class SessionAuditIT {
         }
         assertThat(response.statusCode()).isEqualTo(200);
         String setCookie = response.headers().firstValue("Set-Cookie").orElseThrow();
-        return setCookie.substring("__Host-evs=".length(), setCookie.indexOf(';'));
+        return new Login(setCookie.substring("__Host-evs=".length(), setCookie.indexOf(';')),
+                (String) parse(response.body()).get("csrfToken"));
+    }
+
+    /** As the console does it: with the session's CSRF token and the vault's own Origin (ADR-0005, decision 4). */
+    private HttpResponse<String> logout(Login session) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/session"))
+                .header("Cookie", "__Host-evs=" + session.cookie())
+                .header("X-CSRF-Token", session.csrfToken())
+                .header("Origin", "http://localhost:" + port)
+                .DELETE()
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     /** The session entries only: the search by client also finds the admin operations done on that client. */
