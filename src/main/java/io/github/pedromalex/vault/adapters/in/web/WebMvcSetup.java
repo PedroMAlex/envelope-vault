@@ -8,8 +8,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration(proxyBeanMethods = false)
 class WebMvcSetup implements WebMvcConfigurer {
 
+    private final ConsoleSessions sessions;
+
+    WebMvcSetup(ConsoleSessions sessions) {
+        this.sessions = sessions;
+    }
+
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new ScopeInterceptor());
+        registry.addInterceptor(new ScopeInterceptor(sessions));
     }
 }

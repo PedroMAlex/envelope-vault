@@ -12,6 +12,8 @@ import io.github.pedromalex.vault.domain.ClientScope;
 import io.github.pedromalex.vault.domain.ClientSummary;
 import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SecretPath;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -62,12 +64,24 @@ public class JdbcClientRepository implements ClientRepository {
     public Optional<Client> findActiveByKeyHash(ApiKeyHash keyHash) {
         return jdbc.sql("select id, name, scope, key_hash from client where key_hash = :keyHash and revoked_at is null")
                 .param("keyHash", keyHash.bytes())
-                .query((row, number) -> new Client(
-                        new ClientId(row.getObject("id", UUID.class)),
-                        ClientName.of(row.getString("name")),
-                        ClientScope.valueOf(row.getString("scope").toUpperCase(Locale.ROOT)),
-                        new ApiKeyHash(row.getBytes("key_hash"))))
+                .query((row, number) -> toClient(row))
                 .optional();
+    }
+
+    @Override
+    public Optional<Client> findActiveById(ClientId id) {
+        return jdbc.sql("select id, name, scope, key_hash from client where id = :id and revoked_at is null")
+                .param("id", id.value())
+                .query((row, number) -> toClient(row))
+                .optional();
+    }
+
+    private static Client toClient(ResultSet row) throws SQLException {
+        return new Client(
+                new ClientId(row.getObject("id", UUID.class)),
+                ClientName.of(row.getString("name")),
+                ClientScope.valueOf(row.getString("scope").toUpperCase(Locale.ROOT)),
+                new ApiKeyHash(row.getBytes("key_hash")));
     }
 
     @Override

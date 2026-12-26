@@ -2,6 +2,7 @@ package io.github.pedromalex.vault.application;
 
 import io.github.pedromalex.vault.domain.ApiKey;
 import io.github.pedromalex.vault.domain.Client;
+import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientRepository;
 import io.github.pedromalex.vault.domain.InvalidApiKeyException;
 import io.github.pedromalex.vault.domain.PolicyRepository;
@@ -38,5 +39,16 @@ public class AuthenticateClient {
         } finally {
             key.value().destroy();
         }
+    }
+
+    /**
+     * Finds a client again by id, with the policies it has now, for a caller that presented the key earlier and
+     * kept only the id. Revoking the key makes this come back empty, as it does for the key itself.
+     *
+     * @return the client, or empty when it does not exist or its key was revoked
+     */
+    public Optional<AuthenticatedClient> reload(ClientId id) {
+        return repository.findActiveById(id)
+                .map(found -> new AuthenticatedClient(found, policies.findByClient(found.id())));
     }
 }

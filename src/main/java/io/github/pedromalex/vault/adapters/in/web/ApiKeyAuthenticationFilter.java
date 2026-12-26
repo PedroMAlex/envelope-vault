@@ -2,6 +2,7 @@ package io.github.pedromalex.vault.adapters.in.web;
 
 import io.github.pedromalex.vault.application.AuthenticateClient;
 import io.github.pedromalex.vault.application.AuthenticatedClient;
+import io.github.pedromalex.vault.domain.ClientId;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,6 +24,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * puts the authenticated client, with its policies, on the request for {@link ScopeInterceptor} and the controllers. It runs before anything reads
  * the body, so a caller without a valid key gets nothing but the fixed 401.
  *
+ * <p>Without a Bearer key, a console session cookie authenticates instead (ADR-0005). The session gives back only
+ * the client's id, and the client is looked up again, so a revoked key ends its sessions on the next request.
+ * {@link ScopeInterceptor} keeps sessions to the admin routes.
+ *
  * <p>Missing, malformed, unknown and revoked keys get the same answer, so a caller cannot learn which keys
  * exist or were revoked. The header itself is never logged.
  *
@@ -36,6 +41,8 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     /** A literal, not built from the class name, so that {@code @RequestAttribute} can use it. */
     static final String CLIENT_ATTRIBUTE = "io.github.pedromalex.vault.authenticatedClient";
+    /** Set, with the {@link ActiveSession}, when a console session authenticated the request. */
+    static final String SESSION_ATTRIBUTE = "io.github.pedromalex.vault.consoleSession";
     static final String UNAUTHORIZED_BODY = "{\"error\":\"unauthorized\",\"message\":\"a valid API key is required\"}";
 
     /** Exact paths, after the container normalised them. The bootstrap is guarded by its own one-time token. */
@@ -44,10 +51,12 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     private final AuthenticateClient authenticateClient;
     private final RateLimits rateLimits;
+    private final ConsoleSessions sessions;
 
-    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient, RateLimits rateLimits) {
+    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient, RateLimits rateLimits, ConsoleSessions sessions) {
         this.authenticateClient = authenticateClient;
         this.rateLimits = rateLimits;
+        this.sessions = sessions;
     }
 
     @Override
@@ -65,7 +74,16 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             RateLimits.writeTooManyRequests(response, addressBlocked.get());
             return;
         }
-        Optional<AuthenticatedClient> client = authenticateClient.authenticate(bearerToken(request));
+        // A Bearer key wins: machine clients never depend on a cookie. Without one, a console session may stand in.
+        String bearer = bearerToken(request);
+        Optional<FoundSession> session = Optional.empty();
+        Optional<AuthenticatedClient> client;
+        if (bearer != null) {
+            client = authenticateClient.authenticate(bearer);
+        } else {
+            session = activeSession(request);
+            client = session.flatMap(found -> authenticateClient.reload(found.client()));
+        }
         if (client.isEmpty()) {
             writeUnauthorized(response);
             return;
@@ -77,7 +95,17 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(CLIENT_ATTRIBUTE, client.get());
+        session.ifPresent(found -> request.setAttribute(SESSION_ATTRIBUTE, found.active()));
         chain.doFilter(request, response);
+    }
+
+    /** A session found here is only looked at: {@link ScopeInterceptor} counts it as use once it knows the route. */
+    private Optional<FoundSession> activeSession(HttpServletRequest request) {
+        return SessionCookie.read(request).flatMap(token -> sessions.peek(token)
+                .map(found -> new FoundSession(found.client(), new ActiveSession(token, found.expiresAt()))));
+    }
+
+    private record FoundSession(ClientId client, ActiveSession active) {
     }
 
     /** The decoded, normalised path: what the container mapped, not the raw text the caller sent. */

@@ -20,6 +20,9 @@ public interface ClientRepository {
     /** The client that owns this key, unless the key was revoked. */
     Optional<Client> findActiveByKeyHash(ApiKeyHash keyHash);
 
+    /** The client with this id, unless its key was revoked. */
+    Optional<Client> findActiveById(ClientId id);
+
     /**
      * Revokes the client's key, so it no longer authenticates. Revoking an already revoked key changes nothing.
      *
