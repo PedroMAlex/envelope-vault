@@ -12,6 +12,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -19,6 +21,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.json.JsonParserFactory;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -105,6 +108,89 @@ class ClientApiIT {
         assertThat(register("has spaces", "client").statusCode()).isEqualTo(400);
         assertThat(register(uniqueName(), "superuser").statusCode()).isEqualTo(400);
         assertThat(register(uniqueName(), null).statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void anAdminListsEveryClientWithItsPoliciesAndKeyState() throws Exception {
+        String reportsName = uniqueName();
+        String legacyName = uniqueName();
+        String adminName = uniqueName();
+        register(adminName, "admin");
+        String reportsId = idIn(register(reportsName, "client"));
+        String legacyId = idIn(register(legacyName, "client"));
+        assertThat(send("PUT", "/v1/admin/clients/" + reportsId + "/policies/reports/*", null,
+                TestClients.adminKey(port)).statusCode()).isEqualTo(204);
+        assertThat(send("DELETE", "/v1/admin/clients/" + legacyId + "/key", null, TestClients.adminKey(port))
+                .statusCode()).isEqualTo(204);
+
+        HttpResponse<String> listed = send("GET", "/v1/admin/clients", null, TestClients.adminKey(port));
+
+        assertThat(listed.statusCode()).isEqualTo(200);
+        List<Map<String, Object>> clients = clientsIn(listed);
+        assertThat(clients).extracting(client -> (String) client.get("name")).isSorted();
+        Map<String, Object> reports = byName(clients, reportsName);
+        assertThat(reports).containsEntry("id", reportsId).containsEntry("scope", "client")
+                .containsEntry("policies", List.of("reports/*")).containsEntry("keyState", "active")
+                .containsEntry("revokedAt", null);
+        assertThat(reports.get("createdAt")).isNotNull();
+        Map<String, Object> legacy = byName(clients, legacyName);
+        assertThat(legacy).containsEntry("policies", List.of()).containsEntry("keyState", "revoked");
+        assertThat(legacy.get("revokedAt")).isNotNull();
+        assertThat(byName(clients, adminName)).containsEntry("scope", "admin");
+    }
+
+    /** A read without effect, like the search of the trail itself: listing adds no audit entry. */
+    @Test
+    void listingAddsNothingToTheAuditTrail() throws Exception {
+        String admin = TestClients.adminKey(port);
+        long before = jdbc.sql("select count(*) from audit_entry").query(Long.class).single();
+
+        assertThat(send("GET", "/v1/admin/clients", null, admin).statusCode()).isEqualTo(200);
+
+        assertThat(jdbc.sql("select count(*) from audit_entry").query(Long.class).single()).isEqualTo(before);
+    }
+
+    /** T5: neither a key nor its stored hash leaves the vault through the listing, in any common encoding. */
+    @Test
+    void theListingCarriesNoKeyAndNoKeyHash() throws Exception {
+        String key = keyIn(register(uniqueName(), "client"));
+
+        HttpResponse<String> listed = send("GET", "/v1/admin/clients", null, TestClients.adminKey(port));
+        assertThat(listed.statusCode()).isEqualTo(200);
+        String body = listed.body();
+
+        assertThat(body).doesNotContain(key).doesNotContain("evk_");
+        // No field beyond the documented ones: a key or hash cannot slip in under a new name.
+        assertThat(clientsIn(listed)).allSatisfy(client -> assertThat(client.keySet()).containsExactlyInAnyOrder(
+                "id", "name", "scope", "policies", "keyState", "revokedAt", "createdAt"));
+        for (byte[] hash : jdbc.sql("select key_hash from client").query(byte[].class).list()) {
+            assertThat(body).doesNotContainIgnoringCase(HexFormat.of().formatHex(hash))
+                    .doesNotContain(Base64.getEncoder().encodeToString(hash))
+                    .doesNotContain(Base64.getUrlEncoder().withoutPadding().encodeToString(hash));
+        }
+    }
+
+    @Test
+    void onlyAdminsListClients() throws Exception {
+        String clientKey = TestClients.register(port, "client", "only/*").apiKey();
+
+        assertThat(send("GET", "/v1/admin/clients", null, clientKey).statusCode()).isEqualTo(403);
+        HttpResponse<String> anonymous = http.send(HttpRequest.newBuilder(uri("/v1/admin/clients")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(anonymous.statusCode()).isEqualTo(401);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> clientsIn(HttpResponse<String> response) {
+        return (List<Map<String, Object>>) JsonParserFactory.getJsonParser().parseMap(response.body()).get("clients");
+    }
+
+    private static Map<String, Object> byName(List<Map<String, Object>> clients, String name) {
+        return clients.stream().filter(client -> name.equals(client.get("name"))).findFirst().orElseThrow();
+    }
+
+    private static String idIn(HttpResponse<String> response) {
+        return (String) JsonParserFactory.getJsonParser().parseMap(response.body()).get("id");
     }
 
     private HttpResponse<String> bootstrap(String authorization, String name) throws Exception {

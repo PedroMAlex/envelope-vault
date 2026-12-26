@@ -10,12 +10,16 @@ import io.github.pedromalex.vault.domain.ClientNameTakenException;
 import io.github.pedromalex.vault.domain.ClientNotFoundException;
 import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.ClientRepository;
+import io.github.pedromalex.vault.domain.ClientSummary;
 import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.PolicyRepository;
 import io.github.pedromalex.vault.domain.SensitiveValue;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -29,6 +33,8 @@ final class ClientFakes {
 
         final Map<ClientName, Client> clients = new LinkedHashMap<>();
         final Set<ClientId> revoked = new HashSet<>();
+        /** The policies of each client, kept here so a listing can join them as the database does. */
+        final Map<ClientId, Set<PathPolicy>> granted = new HashMap<>();
         boolean bootstrapDone;
 
         @Override
@@ -62,15 +68,27 @@ final class ClientFakes {
             }
             return exists;
         }
+
+        @Override
+        public List<ClientSummary> findAll() {
+            Instant now = Fakes.fixedClock().instant();
+            return clients.values().stream()
+                    .sorted(Comparator.comparing(client -> client.name().value()))
+                    .map(client -> new ClientSummary(client.id(), client.name(), client.scope(),
+                            new ClientPolicies(granted.getOrDefault(client.id(), Set.of())),
+                            revoked.contains(client.id()) ? Optional.of(now) : Optional.empty(), now))
+                    .toList();
+        }
     }
 
     static final class Policies implements PolicyRepository {
 
         private final Repository clients;
-        final Map<ClientId, Set<PathPolicy>> granted = new HashMap<>();
+        final Map<ClientId, Set<PathPolicy>> granted;
 
         Policies(Repository clients) {
             this.clients = clients;
+            this.granted = clients.granted;
         }
 
         @Override

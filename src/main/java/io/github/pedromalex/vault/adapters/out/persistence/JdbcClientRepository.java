@@ -6,11 +6,19 @@ import io.github.pedromalex.vault.domain.Client;
 import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientName;
 import io.github.pedromalex.vault.domain.ClientNameTakenException;
+import io.github.pedromalex.vault.domain.ClientPolicies;
 import io.github.pedromalex.vault.domain.ClientRepository;
 import io.github.pedromalex.vault.domain.ClientScope;
+import io.github.pedromalex.vault.domain.ClientSummary;
+import io.github.pedromalex.vault.domain.PathPolicy;
+import io.github.pedromalex.vault.domain.SecretPath;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,6 +68,35 @@ public class JdbcClientRepository implements ClientRepository {
                         ClientScope.valueOf(row.getString("scope").toUpperCase(Locale.ROOT)),
                         new ApiKeyHash(row.getBytes("key_hash"))))
                 .optional();
+    }
+
+    @Override
+    public List<ClientSummary> findAll() {
+        // One query instead of one per client: the policies come aggregated, and the key hash is never selected.
+        // collate "C" sorts byte by byte, the same on every database image, whatever its locale.
+        return jdbc.sql("""
+                select c.id, c.name, c.scope, c.revoked_at, c.created_at,
+                       array_remove(array_agg(p.prefix), null) as prefixes
+                from client c
+                left join client_policy p on p.client_id = c.id
+                group by c.id
+                order by c.name collate "C"
+                """)
+                .query((row, number) -> new ClientSummary(
+                        new ClientId(row.getObject("id", UUID.class)),
+                        ClientName.of(row.getString("name")),
+                        ClientScope.valueOf(row.getString("scope").toUpperCase(Locale.ROOT)),
+                        policies((String[]) row.getArray("prefixes").getArray()),
+                        Optional.ofNullable(row.getObject("revoked_at", OffsetDateTime.class))
+                                .map(OffsetDateTime::toInstant),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant()))
+                .list();
+    }
+
+    private static ClientPolicies policies(String[] prefixes) {
+        return new ClientPolicies(Arrays.stream(prefixes)
+                .map(prefix -> new PathPolicy(SecretPath.of(prefix)))
+                .collect(Collectors.toSet()));
     }
 
     @Override
