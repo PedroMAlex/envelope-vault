@@ -98,6 +98,23 @@ class ConsoleSessionsTest {
                 assertThat(session.expiresAt()).isEqualTo(absoluteEnd));
     }
 
+    /** T11: the CSRF token is born with the session, stays the same while it lasts and never prints. */
+    @Test
+    void everySessionHasItsOwnCsrfTokenThatStaysTheSameWhileItLasts() {
+        ConsoleSessions.Opened first = sessions.open(admin);
+        ConsoleSessions.Opened second = sessions.open(admin);
+
+        assertThat(first.csrfToken().value()).matches("[A-Za-z0-9_-]{43}")
+                .isNotEqualTo(first.token().value())
+                .isNotEqualTo(second.csrfToken().value());
+        assertThat(first.csrfToken().toString()).doesNotContain(first.csrfToken().value());
+        assertThat(sessions.touch(first.token())).hasValueSatisfying(session ->
+                assertThat(session.csrfToken()).isEqualTo(first.csrfToken()));
+        clock.advance(Duration.ofMinutes(5));
+        assertThat(sessions.peek(first.token())).hasValueSatisfying(session ->
+                assertThat(session.csrfToken()).isEqualTo(first.csrfToken()));
+    }
+
     @Test
     void aClosedSessionIsGoneAtOnce() {
         SessionToken token = sessions.open(admin).token();

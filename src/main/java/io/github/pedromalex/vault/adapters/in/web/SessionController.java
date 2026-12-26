@@ -19,6 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
  * cookie scripts cannot read; the key is neither kept nor sent back. {@code GET /v1/session} says who is logged in
  * and when the session ends, without counting as use. {@code DELETE /v1/session} ends it on the server.
  *
+ * <p>The login and {@code GET /v1/session} also give the session's CSRF token (ADR-0005, decision 4; T11), the same
+ * one for as long as the session lasts, so the console can hold it in memory only and read it again after a reload.
+ * No other origin can read these answers, as the vault enables no CORS.
+ *
  * <p>{@code GET} and {@code DELETE} answer only through the cookie: a request with a Bearer key is about that key,
  * not about a session, so it gets 401 here even if a cookie comes along.
  */
@@ -35,7 +39,7 @@ public class SessionController {
     record ClientResponse(String id, String name) {
     }
 
-    record SessionResponse(ClientResponse client, Instant expiresAt) {
+    record SessionResponse(ClientResponse client, Instant expiresAt, String csrfToken) {
     }
 
     /** A cookie the browser still held is closed first: every login starts a fresh session. */
@@ -46,14 +50,14 @@ public class SessionController {
         SessionCookie.read(request).ifPresent(sessions::close);
         ConsoleSessions.Opened opened = sessions.open(admin.id());
         response.addHeader(HttpHeaders.SET_COOKIE, SessionCookie.issue(opened.token()));
-        return new SessionResponse(toResponse(admin), opened.expiresAt());
+        return new SessionResponse(toResponse(admin), opened.expiresAt(), opened.csrfToken().value());
     }
 
     @GetMapping("/v1/session")
     @RequiresSession
     SessionResponse current(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
             @RequestAttribute(ApiKeyAuthenticationFilter.SESSION_ATTRIBUTE) ActiveSession session) {
-        return new SessionResponse(toResponse(admin), session.expiresAt());
+        return new SessionResponse(toResponse(admin), session.expiresAt(), session.csrfToken().value());
     }
 
     @DeleteMapping("/v1/session")

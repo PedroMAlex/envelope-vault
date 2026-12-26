@@ -5,6 +5,7 @@ import io.github.pedromalex.vault.domain.ClientScope;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -21,8 +22,16 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *
  * <p>A console session (ADR-0005) reaches only admin routes: anywhere else it answers as if nothing was presented,
  * so it never stands in for a client key. The login takes an admin key only, and the session routes a session only.
+ *
+ * <p>Through a session, every request other than {@code GET} and {@code HEAD} also needs the session's CSRF token in
+ * {@code X-CSRF-Token} and the vault's own {@code Origin} (ADR-0005, decision 4; T11), or it is 403 before reaching the
+ * controller. {@code SameSite=Strict} already keeps the cookie off requests from other sites; this is the second
+ * layer, for a browser or a path where SameSite does not hold. Bearer requests need neither: a browser never attaches
+ * an API key on its own.
  */
 class ScopeInterceptor implements HandlerInterceptor {
+
+    private static final String CSRF_HEADER = "X-CSRF-Token";
 
     private final ConsoleSessions sessions;
 
@@ -57,9 +66,7 @@ class ScopeInterceptor implements HandlerInterceptor {
         }
         if (bySession) {
             boolean adminRoute = required != null && required.value() == ClientScope.ADMIN;
-            // Until the CSRF token of #61 exists, a session only reads: SameSite alone guards no mutation (ADR-0005).
-            boolean reading = isRead(request);
-            return adminRoute && reading ? counted(request, response, method, session) : allowedOr401(response, false);
+            return adminRoute ? counted(request, response, method, session) : allowedOr401(response, false);
         }
         if (required == null || required.value() != client.scope()) {
             throw new ForbiddenException();
@@ -77,7 +84,32 @@ class ScopeInterceptor implements HandlerInterceptor {
         if (readingTheSession) {
             return true;
         }
+        // Before the touch, so a forged request does not even keep the session alive.
+        if (!isRead(request)) {
+            refuseForgery(request, session);
+        }
         return allowedOr401(response, sessions.touch(session.token()).isPresent());
+    }
+
+    private static void refuseForgery(HttpServletRequest request, ActiveSession session) {
+        boolean tokenMatches = session.csrfToken().matches(request.getHeader(CSRF_HEADER));
+        boolean sameOrigin = ownOrigin(request).equals(request.getHeader(HttpHeaders.ORIGIN));
+        if (!tokenMatches || !sameOrigin) {
+            throw new CsrfRefusedException();
+        }
+    }
+
+    /**
+     * The vault's origin as the browser sees it, written the way browsers write {@code Origin}: no default port.
+     * Behind the TLS proxy the scheme comes from {@code X-Forwarded-Proto} and the host from {@code X-Forwarded-Host},
+     * or else from {@code Host} (server.forward-headers-strategy), trusted only from internal addresses. A missing
+     * {@code Origin}, or the opaque {@code null}, never matches.
+     */
+    private static String ownOrigin(HttpServletRequest request) {
+        String scheme = request.getScheme();
+        int port = request.getServerPort();
+        boolean defaultPort = ("https".equals(scheme) && port == 443) || ("http".equals(scheme) && port == 80);
+        return scheme + "://" + request.getServerName() + (defaultPort ? "" : ":" + port);
     }
 
     private static boolean isRead(HttpServletRequest request) {

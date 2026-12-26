@@ -30,15 +30,19 @@ import org.springframework.stereotype.Component;
 @Component
 final class ConsoleSessions {
 
-    /** A session just opened: the value for the cookie, given out this once. */
-    record Opened(SessionToken token, Instant expiresAt) {
+    /** A session just opened: the value for the cookie, given out this once, and its CSRF token. */
+    record Opened(SessionToken token, CsrfToken csrfToken, Instant expiresAt) {
     }
 
-    /** A live session: whose it is and when it ends if nothing else happens. */
-    record Session(ClientId client, Instant expiresAt) {
+    /** A live session: whose it is, its CSRF token and when it ends if nothing else happens. */
+    record Session(ClientId client, CsrfToken csrfToken, Instant expiresAt) {
     }
 
-    private record Entry(ClientId client, Instant openedAt, Instant lastUsedAt) {
+    /**
+     * The CSRF token is kept as is, unlike the session value: the console reads it back after a page reload. Alone it
+     * opens nothing, since every request that needs it also needs the session cookie.
+     */
+    private record Entry(ClientId client, CsrfToken csrfToken, Instant openedAt, Instant lastUsedAt) {
     }
 
     private static final int TOKEN_BYTES = 32;
@@ -69,12 +73,10 @@ final class ConsoleSessions {
     Opened open(ClientId client) {
         Instant now = clock.instant();
         byTokenHash.values().removeIf(entry -> expired(entry, now));
-        byte[] bytes = new byte[TOKEN_BYTES];
-        random.nextBytes(bytes);
-        SessionToken token = new SessionToken(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
-        Entry entry = new Entry(client, now, now);
+        SessionToken token = new SessionToken(randomValue());
+        Entry entry = new Entry(client, new CsrfToken(randomValue()), now, now);
         byTokenHash.put(hash(token), entry);
-        return new Opened(token, expiresAt(entry));
+        return new Opened(token, entry.csrfToken(), expiresAt(entry));
     }
 
     /** The session behind the value, counting this as use; empty if there is none or it ended. */
@@ -103,9 +105,17 @@ final class ConsoleSessions {
             if (expired(found, now)) {
                 return null;
             }
-            return use ? new Entry(found.client(), found.openedAt(), now) : found;
+            return use ? new Entry(found.client(), found.csrfToken(), found.openedAt(), now) : found;
         });
-        return Optional.ofNullable(entry).map(found -> new Session(found.client(), expiresAt(found)));
+        return Optional.ofNullable(entry)
+                .map(found -> new Session(found.client(), found.csrfToken(), expiresAt(found)));
+    }
+
+    /** 256 random bits, URL-safe, for both the session value and its CSRF token. */
+    private String randomValue() {
+        byte[] bytes = new byte[TOKEN_BYTES];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private boolean expired(Entry entry, Instant now) {
