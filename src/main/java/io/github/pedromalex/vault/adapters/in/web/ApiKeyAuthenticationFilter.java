@@ -20,13 +20,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Requires {@code Authorization: Bearer evk_…} on every request except health and the bootstrap (T4), and
+ * Requires {@code Authorization: Bearer evk_…} on every API request except health and the bootstrap (T4), and
  * puts the authenticated client, with its policies, on the request for {@link ScopeInterceptor} and the controllers. It runs before anything reads
  * the body, so a caller without a valid key gets nothing but the fixed 401.
  *
  * <p>Without a Bearer key, a console session cookie authenticates instead (ADR-0005). The session gives back only
  * the client's id, and the client is looked up again, so a revoked key ends its sessions on the next request.
  * {@link ScopeInterceptor} keeps sessions to the admin routes.
+ *
+ * <p>The console's page and assets (ADR-0005) are not {@link RequestPaths#isApi API paths}: they are static and
+ * public, so they pass without a key. They carry no data; everything the console shows comes from the API.
  *
  * <p>Missing, malformed, unknown and revoked keys get the same answer, so a caller cannot learn which keys
  * exist or were revoked. The header itself is never logged.
@@ -62,7 +65,8 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (WITHOUT_API_KEY.contains(pathOf(request))) {
+        String path = RequestPaths.pathOf(request);
+        if (!RequestPaths.isApi(path) || WITHOUT_API_KEY.contains(path)) {
             chain.doFilter(request, response);
             return;
         }
@@ -103,12 +107,6 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private record FoundSession(ClientId client, ActiveSession active) {
-    }
-
-    /** The decoded, normalised path: what the container mapped, not the raw text the caller sent. */
-    private static String pathOf(HttpServletRequest request) {
-        String pathInfo = request.getPathInfo();
-        return request.getServletPath() + (pathInfo == null ? "" : pathInfo);
     }
 
     private static String bearerToken(HttpServletRequest request) {

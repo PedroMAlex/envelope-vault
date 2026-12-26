@@ -88,8 +88,12 @@ deixa uma porta para o KMS (`MasterKeyProvider`), mas ele não será implementad
 
 ## Como rodar
 
-Pré-requisitos: JDK 21 ou mais novo, Docker, `curl`, `openssl` e `jq`. O Maven vem pelo wrapper (`./mvnw`),
-não precisa instalar.
+Pré-requisitos: JDK 21 ou mais novo, Node 22.12 ou mais novo (com `npm`), Docker, `curl`, `openssl` e `jq`.
+O Maven vem pelo wrapper (`./mvnw`), não precisa instalar.
+
+O `./mvnw verify` também constrói o console web em `frontend/` (ADR-0005): roda `npm ci` sobre o
+`package-lock.json` versionado, o lint e o build do Vite, e empacota o resultado no jar. O cofre serve o
+console em `/`, na mesma origem da API. Para mexer só no front-end, `npm run dev` dentro de `frontend/`.
 
 ```bash
 # Compila e roda todos os testes: unitários, regras de arquitetura e integração
