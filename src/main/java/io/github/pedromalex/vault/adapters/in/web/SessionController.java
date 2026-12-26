@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.AuditConsoleAccess;
 import io.github.pedromalex.vault.application.AuthenticatedClient;
 import io.github.pedromalex.vault.domain.ClientScope;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,15 +22,23 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>{@code GET} and {@code DELETE} answer only through the cookie: a request with a Bearer key is about that key,
  * not about a session, so it gets 401 here even if a cookie comes along.
+ *
+ * <p>A login and a logout enter the audit trail (ADR-0005, decision 6), and neither happens if its entry cannot be
+ * written (ADR-0004). Refused logins are recorded where they are refused: {@link ApiKeyAuthenticationFilter} and
+ * {@link ScopeInterceptor}.
  */
 @RestController
 @RequiresScope(ClientScope.ADMIN)
 public class SessionController {
 
-    private final ConsoleSessions sessions;
+    static final String PATH = "/v1/session";
 
-    SessionController(ConsoleSessions sessions) {
+    private final ConsoleSessions sessions;
+    private final AuditConsoleAccess audit;
+
+    SessionController(ConsoleSessions sessions, AuditConsoleAccess audit) {
         this.sessions = sessions;
+        this.audit = audit;
     }
 
     record ClientResponse(String id, String name) {
@@ -38,29 +47,42 @@ public class SessionController {
     record SessionResponse(ClientResponse client, Instant expiresAt) {
     }
 
-    /** A cookie the browser still held is closed first: every login starts a fresh session. */
-    @PostMapping("/v1/session")
+    /**
+     * The session is opened before its entry is written, and closed again if the entry fails, so no session ever
+     * lives without its trace. A cookie the browser still held is closed once the login went through: every login
+     * starts a fresh session.
+     */
+    @PostMapping(PATH)
     @SessionLogin
     SessionResponse login(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
             HttpServletRequest request, HttpServletResponse response) {
-        SessionCookie.read(request).ifPresent(sessions::close);
         ConsoleSessions.Opened opened = sessions.open(admin.id());
+        try {
+            audit.loggedIn(admin.id());
+        } catch (RuntimeException notRecorded) {
+            sessions.close(opened.token());
+            throw notRecorded;
+        }
+        SessionCookie.read(request).ifPresent(sessions::close);
         response.addHeader(HttpHeaders.SET_COOKIE, SessionCookie.issue(opened.token()));
         return new SessionResponse(toResponse(admin), opened.expiresAt());
     }
 
-    @GetMapping("/v1/session")
+    @GetMapping(PATH)
     @RequiresSession
     SessionResponse current(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
             @RequestAttribute(ApiKeyAuthenticationFilter.SESSION_ATTRIBUTE) ActiveSession session) {
         return new SessionResponse(toResponse(admin), session.expiresAt());
     }
 
-    @DeleteMapping("/v1/session")
+    @DeleteMapping(PATH)
     @RequiresSession
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void logout(@RequestAttribute(ApiKeyAuthenticationFilter.SESSION_ATTRIBUTE) ActiveSession session,
+    void logout(@RequestAttribute(ApiKeyAuthenticationFilter.CLIENT_ATTRIBUTE) AuthenticatedClient admin,
+            @RequestAttribute(ApiKeyAuthenticationFilter.SESSION_ATTRIBUTE) ActiveSession session,
             HttpServletResponse response) {
+        // Recorded first: if the entry fails, the session stays open and the logout is denied.
+        audit.loggedOut(admin.id());
         sessions.close(session.token());
         response.addHeader(HttpHeaders.SET_COOKIE, SessionCookie.clear());
     }

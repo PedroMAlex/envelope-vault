@@ -51,6 +51,14 @@ class RateLimits {
         failuresPerAddress.release(address);
     }
 
+    /**
+     * Counts a failure the key check alone could not see, such as a valid key refused at the console login
+     * (ADR-0005). An address already at its limit stays blocked; nothing more is counted.
+     */
+    void authenticationFailed(String address) {
+        failuresPerAddress.tryAcquire(address);
+    }
+
     /** @return empty when the request may go on, or how long the client must wait */
     Optional<Duration> acquireForClient(ClientId client) {
         return requestsPerClient.tryAcquire(client.toString());

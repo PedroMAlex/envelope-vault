@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.adapters.in.web;
 
+import io.github.pedromalex.vault.application.AuditConsoleAccess;
 import io.github.pedromalex.vault.application.AuthenticateClient;
 import io.github.pedromalex.vault.application.AuthenticatedClient;
 import io.github.pedromalex.vault.domain.ClientId;
@@ -11,6 +12,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +39,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <p>It also applies the limits of threat T9 ({@link RateLimits}). An address that failed too often is refused
  * before its key is even looked at, so it cannot keep guessing, and an authenticated client over its limit is
  * refused before the request reaches a controller.
+ *
+ * <p>A console login that authenticates nobody is recorded in the audit trail as refused, with no client
+ * (ADR-0005, decision 6). Like any failed key, it stays counted against the address. The path is the normalised
+ * one, so a request Spring MVC routes elsewhere may be recorded as a login; that only adds a refusal to the trail.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -55,11 +61,19 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private final AuthenticateClient authenticateClient;
     private final RateLimits rateLimits;
     private final ConsoleSessions sessions;
+    private final AuditConsoleAccess audit;
 
-    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient, RateLimits rateLimits, ConsoleSessions sessions) {
+    /**
+     * The audit is {@link Lazy}: the container builds its filters while the web server starts, ahead of the rest of
+     * the context, and the audit trail would pull its keyset along at that point. The keyset is still loaded during
+     * startup by the use cases that need it, so a missing keyset keeps failing the start.
+     */
+    ApiKeyAuthenticationFilter(AuthenticateClient authenticateClient, RateLimits rateLimits, ConsoleSessions sessions,
+            @Lazy AuditConsoleAccess audit) {
         this.authenticateClient = authenticateClient;
         this.rateLimits = rateLimits;
         this.sessions = sessions;
+        this.audit = audit;
     }
 
     @Override
@@ -86,6 +100,9 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
         Optional<AuthenticatedClient> bySession = session.flatMap(found -> authenticateClient.reload(found.client()));
         Optional<AuthenticatedClient> client = byKey.or(() -> bySession);
         if (client.isEmpty()) {
+            if (isLogin(request, path)) {
+                audit.loginRefused(Optional.empty());
+            }
             writeUnauthorized(response);
             return;
         }
@@ -104,6 +121,10 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private Optional<FoundSession> activeSession(HttpServletRequest request) {
         return SessionCookie.read(request).flatMap(token -> sessions.peek(token)
                 .map(found -> new FoundSession(found.client(), new ActiveSession(token, found.expiresAt()))));
+    }
+
+    private static boolean isLogin(HttpServletRequest request, String path) {
+        return "POST".equals(request.getMethod()) && SessionController.PATH.equals(path);
     }
 
     private record FoundSession(ClientId client, ActiveSession active) {

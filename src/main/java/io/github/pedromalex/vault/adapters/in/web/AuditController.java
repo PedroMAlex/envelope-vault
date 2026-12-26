@@ -112,7 +112,9 @@ public class AuditController {
 
     private static EntryResponse toResponse(AuditEntry entry) {
         AuditEvent event = entry.event();
-        return new EntryResponse(entry.sequence(), entry.occurredAt(), event.client().toString(),
+        // A refused console login whose key matched nobody has no client; the trail names the nil UUID for it.
+        String client = event.client().equals(ClientId.UNKNOWN) ? null : event.client().toString();
+        return new EntryResponse(entry.sequence(), entry.occurredAt(), client,
                 event.operation().name(), event.path().map(SecretPath::value).orElse(null),
                 event.version().orElse(null), event.subject().map(ClientId::toString).orElse(null),
                 event.policy().map(PathPolicy::toString).orElse(null), event.outcome().name());

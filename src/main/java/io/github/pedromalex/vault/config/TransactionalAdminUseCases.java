@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.config;
 
+import io.github.pedromalex.vault.application.AuditConsoleAccess;
 import io.github.pedromalex.vault.application.AuditTrail;
 import io.github.pedromalex.vault.application.AuthenticatedClient;
 import io.github.pedromalex.vault.application.BootstrapAdmin;
@@ -17,6 +18,7 @@ import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.PolicyRepository;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.security.SecureRandom;
+import java.util.Optional;
 
 /**
  * The admin use cases, each call wrapped in a transaction together with its audit entry (T6, ADR-0004), the
@@ -100,6 +102,32 @@ final class TransactionalAdminUseCases {
         @Override
         public void remove(AuthenticatedClient admin, ClientId client, PathPolicy policy) {
             transactions.run(() -> super.remove(admin, client, policy));
+        }
+    }
+
+    /** Each console login, logout or refused login commits its entry alone, or throws and nothing is recorded. */
+    static final class ConsoleAccess extends AuditConsoleAccess {
+
+        private final AuditedTransactions transactions;
+
+        ConsoleAccess(AuditTrail audit, AuditedTransactions transactions) {
+            super(audit);
+            this.transactions = transactions;
+        }
+
+        @Override
+        public void loggedIn(ClientId admin) {
+            transactions.run(() -> super.loggedIn(admin));
+        }
+
+        @Override
+        public void loggedOut(ClientId admin) {
+            transactions.run(() -> super.loggedOut(admin));
+        }
+
+        @Override
+        public void loginRefused(Optional<ClientId> client) {
+            transactions.run(() -> super.loginRefused(client));
         }
     }
 }
