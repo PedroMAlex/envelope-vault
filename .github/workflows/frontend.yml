@@ -26,7 +26,7 @@ defaults:
 # Actions are pinned to a commit SHA, as in ci.yml; Dependabot keeps them current.
 jobs:
   lint:
-    name: Frontend lint and types
+    name: Frontend lint, types and tests
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -44,6 +44,8 @@ jobs:
       # ESLint with the rules against eval and raw HTML (T10), then its self-test, which proves the rules still bite.
       - run: npm run lint
       - run: npx tsc --noEmit
+      # The Vitest tests, also run by ./mvnw verify in the test phase.
+      - run: npm test
 
   build:
     name: Frontend build
