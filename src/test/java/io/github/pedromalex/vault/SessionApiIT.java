@@ -61,6 +61,39 @@ class SessionApiIT {
         assertThat(clients.statusCode()).isEqualTo(200);
     }
 
+    /** T11: the SPA keeps the token only in memory, so after a reload it reads the same one back from the session. */
+    @Test
+    void theSessionGivesBackTheCsrfTokenTheLoginGave() throws Exception {
+        Login login = loginWithCsrf(TestClients.register(port, "admin").apiKey());
+
+        HttpResponse<String> current = withCookie("GET", "/v1/session", login.cookie());
+
+        assertThat(login.csrfToken()).matches("[A-Za-z0-9_-]{43}").isNotEqualTo(login.cookie());
+        assertThat(parse(current.body())).containsEntry("csrfToken", login.csrfToken());
+    }
+
+    /**
+     * Behind the TLS proxy the browser's Origin is the public one: the vault takes its own origin from the forwarded
+     * scheme and host (server.forward-headers-strategy), and the direct, internal one no longer matches.
+     */
+    @Test
+    void behindTheTlsProxyTheVaultsOriginIsThePublicOne() throws Exception {
+        Login login = loginWithCsrf(TestClients.register(port, "admin").apiKey());
+        String allowed = newClientName();
+        String refused = newClientName();
+
+        HttpResponse<String> fromPublic = send(asSession("POST", "/v1/admin/clients", login.cookie(),
+                login.csrfToken(), "https://vault.example", registerBody(allowed))
+                .header("X-Forwarded-Proto", "https").header("X-Forwarded-Host", "vault.example"));
+        HttpResponse<String> fromInternal = send(asSession("POST", "/v1/admin/clients", login.cookie(),
+                login.csrfToken(), origin(), registerBody(refused))
+                .header("X-Forwarded-Proto", "https").header("X-Forwarded-Host", "vault.example"));
+
+        assertThat(fromPublic.statusCode()).isEqualTo(201);
+        assertThat(fromInternal.statusCode()).isEqualTo(403);
+        assertThat(adminListsClients()).contains(allowed).doesNotContain(refused);
+    }
+
     @Test
     void withoutASessionTheCurrentSessionIs401EvenWithAnApiKey() throws Exception {
         assertThat(send("GET", "/v1/session", null, null).statusCode()).isEqualTo(401);
@@ -119,9 +152,10 @@ class SessionApiIT {
 
     @Test
     void loggingOutEndsTheSessionOnTheServer() throws Exception {
-        String cookie = login(TestClients.register(port, "admin").apiKey());
+        Login login = loginWithCsrf(TestClients.register(port, "admin").apiKey());
+        String cookie = login.cookie();
 
-        HttpResponse<String> logout = withCookie("DELETE", "/v1/session", cookie);
+        HttpResponse<String> logout = send(asSession("DELETE", "/v1/session", cookie, login.csrfToken(), origin(), null));
 
         assertThat(logout.statusCode()).isEqualTo(204);
         assertThat(logout.headers().firstValue("Set-Cookie")).hasValueSatisfying(cleared ->
@@ -145,20 +179,84 @@ class SessionApiIT {
         assertThat(withCookie("GET", "/v1/session", fresh).statusCode()).isEqualTo(200);
     }
 
-    /** Until the CSRF token of #61 exists, SameSite alone guards a session, so a session changes nothing. */
+    /** T11: with its CSRF token and from the vault's own origin, the console changes state through the cookie. */
     @Test
-    void aSessionOnlyReadsTheAdminRoutesForNow() throws Exception {
-        String cookie = login(TestClients.register(port, "admin").apiKey());
-        String name = "it-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+    void aSessionChangesStateWithItsCsrfTokenFromTheVaultsOrigin() throws Exception {
+        Login login = loginWithCsrf(TestClients.register(port, "admin").apiKey());
+        String name = newClientName();
 
-        HttpResponse<String> register = http.send(request("POST", "/v1/admin/clients")
-                .header("Cookie", "__Host-evs=" + cookie).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"name\": \"" + name + "\", \"scope\": \"client\"}"))
-                .build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> register = changeState(login.cookie(), login.csrfToken(), origin(), registerBody(name));
 
-        assertThat(register.statusCode()).isEqualTo(401);
-        assertThat(send("GET", "/v1/admin/clients", TestClients.adminKey(port), null).body()).doesNotContain(name);
-        assertThat(withCookie("GET", "/v1/admin/clients", cookie).statusCode()).isEqualTo(200);
+        assertThat(register.statusCode()).isEqualTo(201);
+        assertThat(adminListsClients()).contains(name);
+    }
+
+    /**
+     * T11: a forged request carries the cookie but not the token, or comes from another origin. It is 403 and changes
+     * nothing; a token from another session does not count either.
+     */
+    @Test
+    void aStateChangeThroughTheCookieWithoutTheRightTokenAndOriginIs403AndChangesNothing() throws Exception {
+        Login login = loginWithCsrf(TestClients.register(port, "admin").apiKey());
+        Login other = loginWithCsrf(TestClients.register(port, "admin").apiKey());
+        record Attempt(String label, String csrfToken, String origin) {
+        }
+        List<Attempt> attempts = List.of(
+                new Attempt("no token", null, origin()),
+                new Attempt("empty token", "", origin()),
+                new Attempt("wrong token", "A".repeat(43), origin()),
+                new Attempt("another session's token", other.csrfToken(), origin()),
+                new Attempt("no Origin", login.csrfToken(), null),
+                new Attempt("another Origin", login.csrfToken(), "https://attacker.example"),
+                new Attempt("another port", login.csrfToken(), "http://localhost:" + (port + 1)),
+                new Attempt("another scheme", login.csrfToken(), "https://localhost:" + port),
+                new Attempt("opaque Origin", login.csrfToken(), "null"));
+
+        for (Attempt attempt : attempts) {
+            String name = newClientName();
+            HttpResponse<String> refused = changeState(login.cookie(), attempt.csrfToken(), attempt.origin(),
+                    registerBody(name));
+            assertThat(refused.statusCode()).as(attempt.label()).isEqualTo(403);
+            assertThat(parse(refused.body())).as(attempt.label()).containsEntry("error", "csrf_refused");
+            assertThat(adminListsClients()).as(attempt.label()).doesNotContain(name);
+        }
+    }
+
+    @Test
+    void loggingOutThroughTheCookieAlsoNeedsTheCsrfToken() throws Exception {
+        Login login = loginWithCsrf(TestClients.register(port, "admin").apiKey());
+
+        HttpResponse<String> forged = withCookie("DELETE", "/v1/session", login.cookie());
+
+        assertThat(forged.statusCode()).isEqualTo(403);
+        assertThat(forged.headers().firstValue("Set-Cookie")).isEmpty();
+        assertThat(withCookie("GET", "/v1/session", login.cookie()).statusCode()).isEqualTo(200);
+    }
+
+    /** Bearer requests come from machines, not browsers: no cookie rides along on its own, so they need no token. */
+    @Test
+    void aBearerKeyChangesStateWithoutACsrfToken() throws Exception {
+        String name = newClientName();
+
+        HttpResponse<String> register = send("POST", "/v1/admin/clients", TestClients.adminKey(port),
+                registerBody(name));
+
+        assertThat(register.statusCode()).isEqualTo(201);
+        assertThat(adminListsClients()).contains(name);
+    }
+
+    /** With a Bearer key the session is not even looked at, so a cookie riding along does not bring the CSRF rule. */
+    @Test
+    void aBearerKeyWithASessionCookieAlongStillNeedsNoCsrfToken() throws Exception {
+        String key = TestClients.register(port, "admin").apiKey();
+        String cookie = login(key);
+        String name = newClientName();
+
+        HttpResponse<String> register = send(asSession("POST", "/v1/admin/clients", cookie, null, null,
+                registerBody(name)).header("Authorization", "Bearer " + key));
+
+        assertThat(register.statusCode()).isEqualTo(201);
+        assertThat(adminListsClients()).contains(name);
     }
 
     @Test
@@ -190,10 +288,62 @@ class SessionApiIT {
         assertThat(send("GET", "/v1/admin/clients", TestClients.adminKey(port), null).statusCode()).isEqualTo(200);
     }
 
-    private String login(String key) throws Exception {
+    private record Login(String cookie, String csrfToken) {
+    }
+
+    private Login loginWithCsrf(String key) throws Exception {
         HttpResponse<String> login = send("POST", "/v1/session", key, null);
         assertThat(login.statusCode()).isEqualTo(200);
-        return cookieValue(login.headers().firstValue("Set-Cookie").orElseThrow());
+        return new Login(cookieValue(login.headers().firstValue("Set-Cookie").orElseThrow()),
+                (String) parse(login.body()).get("csrfToken"));
+    }
+
+    /** Registers a client through the session; a null token or origin leaves that header out. */
+    private HttpResponse<String> changeState(String cookie, String csrfToken, String origin, String json)
+            throws Exception {
+        return send(asSession("POST", "/v1/admin/clients", cookie, csrfToken, origin, json));
+    }
+
+    /** A request through the session cookie; a null token, origin or body leaves it out. */
+    private HttpRequest.Builder asSession(String method, String path, String cookie, String csrfToken, String origin,
+            String json) {
+        HttpRequest.Builder request = request(method, path).header("Cookie", "__Host-evs=" + cookie);
+        if (json == null) {
+            request.method(method, HttpRequest.BodyPublishers.noBody());
+        } else {
+            request.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(json));
+        }
+        if (csrfToken != null) {
+            request.header("X-CSRF-Token", csrfToken);
+        }
+        if (origin != null) {
+            request.header("Origin", origin);
+        }
+        return request;
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String origin() {
+        return "http://localhost:" + port;
+    }
+
+    private String adminListsClients() throws Exception {
+        return send("GET", "/v1/admin/clients", TestClients.adminKey(port), null).body();
+    }
+
+    private static String newClientName() {
+        return "it-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private static String registerBody(String name) {
+        return "{\"name\": \"" + name + "\", \"scope\": \"client\"}";
+    }
+
+    private String login(String key) throws Exception {
+        return loginWithCsrf(key).cookie();
     }
 
     private static String cookieValue(String setCookie) {
