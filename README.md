@@ -5,7 +5,7 @@ API keys e tokens de outros sistemas de modo que um vazamento do banco não expo
 que trocar a chave mestra não exija recifrar todos os dados e que cada acesso deixe um rastro
 que nem quem administra o banco consegue apagar em silêncio.
 
-> Status: em construção. Acompanhe pelo [quadro do projeto](https://github.com/users/PedroMAlex/projects/2).
+> Status: pronto para a `v1.0.0`. O histórico está no [quadro do projeto](https://github.com/users/PedroMAlex/projects/2).
 
 ## O que ele faz
 
@@ -87,7 +87,8 @@ deixa uma porta para o KMS (`MasterKeyProvider`), mas ele não será implementad
 
 ## Como rodar
 
-Pré-requisitos: JDK 21 ou mais novo e Docker. O Maven vem pelo wrapper (`./mvnw`), não precisa instalar.
+Pré-requisitos: JDK 21 ou mais novo, Docker, `curl`, `openssl` e `jq`. O Maven vem pelo wrapper (`./mvnw`),
+não precisa instalar.
 
 ```bash
 # Compila e roda todos os testes: unitários, regras de arquitetura e integração
@@ -97,78 +98,172 @@ Pré-requisitos: JDK 21 ou mais novo e Docker. O Maven vem pelo wrapper (`./mvnw
 Os testes nunca usam chaves commitadas: cada execução gera keysets novos na hora.
 Os testes de integração (classes `*IT`) **exigem Docker**: cada execução sobe um PostgreSQL 16 num
 container pelo Testcontainers, aplica as migrações do Flyway e roda a aplicação inteira contra ele.
-Não dependem do banco do `docker-compose`.
+Não dependem do banco do `docker-compose`. As regras da ADR-0003 ficam em `src/test/java/.../architecture/`.
+Cada regra tem um fixture que a viola de propósito, e o teste exige que ela reprove: uma regra que não pega
+nada não passa.
 
-Para subir o cofre localmente:
+## Guia: do zero à auditoria verificada
+
+O roteiro abaixo parte de um clone limpo e passa por tudo o que o cofre faz: subir, criar o primeiro admin,
+cadastrar um cliente, guardar e ler um segredo, rotacionar a chave mestra e verificar a trilha de auditoria.
+Use dois terminais na raiz do repositório: um para o cofre e outro para os comandos.
+
+### 1. Banco, chaves e token de bootstrap
 
 ```bash
-# Banco de desenvolvimento (PostgreSQL 16, só em 127.0.0.1)
-docker compose up -d
+# Banco de desenvolvimento (PostgreSQL 16, só em 127.0.0.1:5432); --wait espera ele ficar saudável
+docker compose up -d --wait
 
-# Chave mestra e chave da auditoria de desenvolvimento em .keys/ (ignorada pelo git), com permissão 0400.
-# O script imprime o export de VAULT_MASTER_KEYSET_PATH e de VAULT_AUDIT_KEYSET_PATH; rode o que ele mostrar.
+# Chave mestra e chave da auditoria em .keys/ (ignorada pelo git), com permissão 0400
 ./scripts/generate-dev-keyset.sh master
 ./scripts/generate-dev-keyset.sh audit
 
+# Token de uso único para criar o primeiro admin, também 0400: o cofre recusa subir se não for assim
+(umask 077 && openssl rand -hex 32 > .keys/bootstrap-token) && chmod 400 .keys/bootstrap-token
+```
+
+### 2. Subir o cofre (terminal 1)
+
+```bash
+export VAULT_MASTER_KEYSET_PATH="$PWD/.keys/master-keyset.json"
+export VAULT_AUDIT_KEYSET_PATH="$PWD/.keys/audit-keyset.json"
+export VAULT_BOOTSTRAP_TOKEN_PATH="$PWD/.keys/bootstrap-token"
 # A conexão vem do ambiente, nunca de um arquivo do repositório
 export VAULT_DB_URL=jdbc:postgresql://localhost:5432/vault
 export VAULT_DB_USER=vault
 export VAULT_DB_PASSWORD=vault-dev-only
-./mvnw spring-boot:run
 
-# Em outro terminal
-curl http://localhost:8080/actuator/health
+# O log vai também para vault.log: os checkpoints da auditoria saem nele (passo 7). O -i mantém o tee vivo
+# no Ctrl+C, para que o checkpoint gravado durante o desligamento chegue ao arquivo.
+./mvnw spring-boot:run | tee -i vault.log
 ```
 
-### O primeiro administrador
+Se a porta 8080 estiver ocupada, exporte `SERVER_PORT` com outra porta e use-a no `VAULT` abaixo.
+A inicialização falha fechada se faltar uma variável, se um keyset não for `0400` ou se for inválido.
 
-O cofre nunca nasce com uma credencial padrão. O primeiro admin é criado com um token de uso único
-que só o operador conhece:
+### 3. Primeiro admin (terminal 2)
+
+O cofre nunca nasce com uma credencial padrão. O token é trocado pelo primeiro admin uma única vez, e a API key
+aparece só nessa resposta:
 
 ```bash
-# Um token aleatório num arquivo que só o dono lê (0400); o cofre recusa subir se não for assim
-umask 077 && openssl rand -hex 32 > .keys/bootstrap-token && chmod 400 .keys/bootstrap-token
-export VAULT_BOOTSTRAP_TOKEN_PATH="$PWD/.keys/bootstrap-token"
+VAULT=http://localhost:8080
+curl -s $VAULT/actuator/health
 
-# Com o cofre no ar: troca o token pelo primeiro admin e devolve a API key dele, uma única vez
-curl -s -X POST http://localhost:8080/v1/bootstrap \
+ADMIN_KEY=$(curl -s -X POST $VAULT/v1/bootstrap \
   -H "Authorization: Bearer $(cat .keys/bootstrap-token)" \
-  -H "Content-Type: application/json" -d '{"name": "first-admin"}'
+  -H "Content-Type: application/json" -d '{"name": "first-admin"}' | jq -r .apiKey)
+echo "$ADMIN_KEY"   # evk_…
+
+# Feito o bootstrap, o token não serve mais para nada
+rm -f .keys/bootstrap-token
 ```
 
-O bootstrap funciona uma vez só. Depois dele, o arquivo do token pode e deve ser apagado. Sem
-`VAULT_BOOTSTRAP_TOKEN_PATH`, o bootstrap fica desligado.
+Sem o arquivo, o próximo start falharia fechado. Por isso o passo 6 tira a variável antes de reiniciar.
+
+### 4. Um cliente com acesso a `payments/*`
+
+A chave de `admin` cadastra clientes e políticas, mas não lê nem escreve segredos (403). A de `client` só usa
+as rotas de segredo, e só dentro das suas políticas:
+
+```bash
+CLIENT=$(curl -s -X POST $VAULT/v1/admin/clients \
+  -H "Authorization: Bearer $ADMIN_KEY" \
+  -H "Content-Type: application/json" -d '{"name": "billing", "scope": "client"}')
+CLIENT_ID=$(echo "$CLIENT" | jq -r .id)
+CLIENT_KEY=$(echo "$CLIENT" | jq -r .apiKey)
+
+curl -s -X PUT "$VAULT/v1/admin/clients/$CLIENT_ID/policies/payments/*" -H "Authorization: Bearer $ADMIN_KEY"
+```
+
+### 5. Guardar e ler um segredo
+
+```bash
+curl -s -X PUT $VAULT/v1/secrets/payments/stripe-key \
+  -H "Authorization: Bearer $CLIENT_KEY" \
+  -H "Content-Type: application/json" -d '{"value": "sk_test_demo"}'
+curl -s $VAULT/v1/secrets/payments/stripe-key -H "Authorization: Bearer $CLIENT_KEY"
+
+# Fora da política, a resposta é a mesma de um caminho que não existe: 404
+curl -s -w ' [%{http_code}]\n' $VAULT/v1/secrets/hr/payroll -H "Authorization: Bearer $CLIENT_KEY"
+
+# No banco, só ciphertext e a DEK embrulhada: nada legível sem o arquivo da chave mestra
+docker compose exec -T postgres psql -U vault -d vault -c \
+  "select version, kek_key_id, length(ciphertext) from secret_version"
+```
+
+### 6. Rotacionar a chave mestra
+
+O cofre nunca escreve o keyset. O operador adiciona uma chave nova e a promove a primária com um script, e
+reinicia o cofre. No terminal 1, pare o cofre com Ctrl+C e rode:
+
+```bash
+./scripts/add-master-key.sh
+unset VAULT_BOOTSTRAP_TOKEN_PATH   # o token foi apagado no passo 3; sem a variável, o bootstrap fica desligado
+./mvnw spring-boot:run | tee -i -a vault.log
+```
+
+No terminal 2, um admin inicia a rotação. Um worker re-embrulha as DEKs em lotes, sem tocar nos ciphertexts,
+e as leituras continuam funcionando:
+
+```bash
+curl -s -X POST $VAULT/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY" | jq
+# O worker passa a cada 10 s; repita o comando abaixo até o status ser "finished"
+curl -s $VAULT/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY" | jq '{status, remaining, retiredKeys}'
+curl -s $VAULT/v1/secrets/payments/stripe-key -H "Authorization: Bearer $CLIENT_KEY"
+```
+
+Com `status` em `finished` e `remaining` em 0, a chave antiga aparece como `disabled` em `retiredKeys`. Os
+próximos passos dela estão em [Rotação da chave mestra](#rotação-da-chave-mestra).
+
+### 7. Verificar a trilha de auditoria
+
+Cada leitura, escrita, negação e operação de admin entra numa cadeia de HMAC. A consulta mostra as entradas sem
+valores nem chaves:
+
+```bash
+curl -s "$VAULT/v1/admin/audit?limit=20" -H "Authorization: Bearer $ADMIN_KEY" \
+  | jq -r '.entries[] | "\(.sequence) \(.operation) \(.outcome) \(.path // "")"'
+```
+
+O topo da cadeia sai no log como `audit checkpoint seq=<n> head=<mac>`, a cada hora e quando o cofre para.
+O Ctrl+C do passo 6 gravou um checkpoint. Verifique a cadeia contra ele:
+
+```bash
+CHECKPOINT=$(grep -o 'audit checkpoint seq=[0-9]* head=[0-9a-f]*' vault.log | tail -1)
+SEQ=$(echo "$CHECKPOINT" | sed 's/.*seq=\([0-9]*\).*/\1/')
+HEAD=$(echo "$CHECKPOINT" | sed 's/.*head=//')
+curl -s -X POST $VAULT/v1/audit/verify -H "Authorization: Bearer $ADMIN_KEY" \
+  -H "Content-Type: application/json" -d "{\"seq\": $SEQ, \"head\": \"$HEAD\"}"
+# {"intact":true,"checked":…,"brokenAt":null}
+```
+
+Quem edita ou apaga uma entrada direto no banco quebra a cadeia, e `brokenAt` aponta a primeira entrada
+alterada. Para recomeçar do zero: `docker compose down -v && rm -rf .keys vault.log`.
+
+## Operação
 
 ### Clientes e API keys
 
 Toda rota exige `Authorization: Bearer evk_…`, menos `/actuator/health` e o bootstrap. Sem chave, ou com
-uma chave inválida ou revogada, a resposta é sempre o mesmo 401. A chave de `admin` cadastra e revoga
-clientes, mas não lê nem escreve segredos (403); a chave de `client` usa só as rotas de segredo.
+uma chave inválida ou revogada, a resposta é sempre o mesmo 401. As API keys ficam no banco só como SHA-256.
 
 ```bash
-# Com a chave do admin: cadastra um cliente e recebe a API key dele, uma única vez
-curl -s -X POST http://localhost:8080/v1/admin/clients \
-  -H "Authorization: Bearer $ADMIN_KEY" \
-  -H "Content-Type: application/json" -d '{"name": "billing", "scope": "client"}'
+# Revoga a chave do cliente; vale já na requisição seguinte
+curl -s -X DELETE $VAULT/v1/admin/clients/$CLIENT_ID/key -H "Authorization: Bearer $ADMIN_KEY"
 
-# Com a chave do cliente: grava e lê um segredo
-curl -s -X PUT http://localhost:8080/v1/secrets/payments/stripe-key \
-  -H "Authorization: Bearer $CLIENT_KEY" \
-  -H "Content-Type: application/json" -d '{"value": "..."}'
-
-# Com a chave do admin: revoga a chave do cliente; vale já na requisição seguinte
-curl -s -X DELETE http://localhost:8080/v1/admin/clients/$CLIENT_ID/key \
-  -H "Authorization: Bearer $ADMIN_KEY"
+# Tira uma política
+curl -s -X DELETE "$VAULT/v1/admin/clients/$CLIENT_ID/policies/payments/*" -H "Authorization: Bearer $ADMIN_KEY"
 ```
 
 ### Rotação da chave mestra
 
-O operador adiciona uma chave nova ao keyset, promove-a a primária e reinicia o cofre. Depois, um admin
-inicia a rotação e acompanha o progresso (ADR-0002, T3):
+O operador adiciona uma chave nova ao keyset com `./scripts/add-master-key.sh`, que a promove a primária, e
+reinicia o cofre. Depois, um admin inicia a rotação e acompanha o progresso (ADR-0002, T3):
 
 ```bash
-curl -s -X POST http://localhost:8080/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY"
-curl -s http://localhost:8080/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY"
+curl -s -X POST $VAULT/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY"
+curl -s $VAULT/v1/admin/kek/rotate -H "Authorization: Bearer $ADMIN_KEY"
 ```
 
 Em `retiredKeys`, cada chave antiga passa por `retiring`, `disabled`, `destroyable` e `destroyed`. Quando
@@ -177,7 +272,7 @@ nenhuma versão a referencia mais, o cofre a desabilita. A destruição é liber
 chave do arquivo é o operador, com um script que recusa enquanto o cofre não disser `destroyable`:
 
 ```bash
-VAULT_URL=http://localhost:8080 VAULT_ADMIN_API_KEY="$ADMIN_KEY" ./scripts/destroy-master-key.sh <key-id>
+VAULT_URL=$VAULT VAULT_ADMIN_API_KEY="$ADMIN_KEY" ./scripts/destroy-master-key.sh <key-id>
 ```
 
 No reinício seguinte, o cofre vê que a chave sumiu e registra a destruição. Desabilitar e destruir entram na
@@ -186,11 +281,11 @@ trilha de auditoria.
 ### Incidente: a chave mestra pode ter vazado
 
 Re-embrulhar não basta, porque quem tem a KEK antiga e um dump do banco já tem as DEKs. Depois de promover uma
-chave nova e reiniciar o cofre, um admin dispara o fluxo de incidente (ADR-0002, T3):
+chave nova com `./scripts/add-master-key.sh` e reiniciar o cofre, um admin dispara o fluxo de incidente (ADR-0002, T3):
 
 ```bash
-curl -s -X POST http://localhost:8080/v1/admin/kek/incident -H "Authorization: Bearer $ADMIN_KEY"
-curl -s http://localhost:8080/v1/admin/kek/incident -H "Authorization: Bearer $ADMIN_KEY"
+curl -s -X POST $VAULT/v1/admin/kek/incident -H "Authorization: Bearer $ADMIN_KEY"
+curl -s $VAULT/v1/admin/kek/incident -H "Authorization: Bearer $ADMIN_KEY"
 ```
 
 Cada versão guardada ganha uma DEK nova e é recifrada, em lotes retomáveis, e o custo é proporcional ao volume de
@@ -201,10 +296,25 @@ origem. A lista traz só caminhos, nunca valores. Início, fim e cada caminho en
 A chave vazada precisa continuar no keyset até o fim, porque é ela que abre as DEKs antigas. `skipped` conta as
 versões que não abriram e por isso mantêm a DEK antiga. Qualquer valor diferente de 0 pede investigação.
 
-As regras da ADR-0003 ficam em `src/test/java/.../architecture/`. Cada regra tem um fixture que a
-viola de propósito, e o teste exige que ela reprove: uma regra que não pega nada não passa.
+## Limites conhecidos
 
-O cofre ainda não tem lógica de negócio. O que existe a cada semana está no [roadmap](#roadmap).
+O que esta versão não faz, de propósito:
+
+- **Instância única.** O rate limiting fica em memória, a chave desabilitada depois da rotação só deixa de
+  valer na instância que rodou o worker, e o worker não tem coordenação entre processos. Duas instâncias no
+  mesmo banco não são suportadas.
+- **Sem KMS nem HSM.** A chave mestra é um keyset do Tink num arquivo `0400` lido no start (ADR-0002). Quem lê
+  esse arquivo e o banco lê tudo. A porta `MasterKeyProvider` deixa o caminho aberto para um KMS, que não foi
+  implementado.
+- **TLS no proxy.** O cofre fala HTTP puro e confia em `X-Forwarded-For` só vindo de endereços internos. Ele
+  precisa ficar atrás de um proxy que termine o TLS.
+- **O keyset precisa de backup separado.** Perder o arquivo da chave mestra é perder todos os segredos.
+  Perder o da auditoria é não conseguir mais verificar a cadeia.
+- **A âncora da auditoria é o log.** Quem tem o banco e o pipeline de logs, ou o banco e o keyset da
+  auditoria, pode reescrever a cadeia (fora de escopo no [modelo de ameaças](docs/threat-model.md)).
+- **Root no host está fora de escopo.** Quem lê a memória do processo lê a chave mestra.
+- **A chave comprometida não é destruída automaticamente.** Depois do fluxo de incidente, ela continua no
+  keyset até o operador agir ([#55](https://github.com/PedroMAlex/envelope-vault/issues/55)).
 
 ## Custo de leitura
 
