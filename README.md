@@ -1,11 +1,18 @@
 # envelope-vault
 
+[![CI](https://github.com/PedroMAlex/envelope-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/PedroMAlex/envelope-vault/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/PedroMAlex/envelope-vault/actions/workflows/codeql.yml/badge.svg)](https://github.com/PedroMAlex/envelope-vault/actions/workflows/codeql.yml)
+![Java 21](https://img.shields.io/badge/Java-21-blue)
+
 Cofre de segredos com **envelope encryption**, escrito em Java 21 e Spring Boot. Ele guarda senhas,
 API keys e tokens de outros sistemas de modo que um vazamento do banco não exponha nada legível,
 que trocar a chave mestra não exija recifrar todos os dados e que cada acesso deixe um rastro
 que nem quem administra o banco consegue apagar em silêncio.
 
-> Status: pronto para a `v1.0.0`. O histórico está no [quadro do projeto](https://github.com/users/PedroMAlex/projects/2).
+> **Status: concluído — versão `1.0.0`.** Todo o escopo planejado foi entregue: envelope encryption,
+> controle de acesso por cliente, trilha de auditoria verificável, rotação da chave mestra, fluxo de
+> incidente e medição de custo. O que ficou de fora, de propósito, está em [Limites conhecidos](#limites-conhecidos).
+> O histórico completo, issue por issue, está no [quadro do projeto](https://github.com/users/PedroMAlex/projects/2).
 
 ## O que ele faz
 
@@ -39,51 +46,23 @@ que reprovam o build.
 
 Java 21 · Spring Boot · Maven · Google Tink · PostgreSQL · Flyway · ArchUnit · JUnit 5 · Testcontainers · GitHub Actions
 
-## Roadmap
+## Como foi construído
 
-Cinco semanas, de 21/12/2026 a 24/01/2027. Cada semana é um milestone no GitHub e cada item vira um ou mais issues pequenos.
+O projeto foi planejado em cinco milestones, cada um quebrado em issues pequenas, e cada issue virou um
+pull request revisado. Tudo o que está abaixo foi entregue.
 
-### Semana 1 — Fundação (21/12 a 27/12)
+| Milestone | Entregas |
+|---|---|
+| **1 — Fundação** | Spring Boot com Maven e os pacotes da ADR-0003; as seis regras de arquitetura como testes ArchUnit; PostgreSQL com Flyway; CI no GitHub Actions; documentos revisados após o [questionamento da Fase 2](docs/notas/questionamento-fase-2.md). |
+| **2 — Envelope encryption** | Tipo mascarado para valores sensíveis (T7); DEK `AES256_GCM` por versão, embrulhada pela KEK, com AAD `uuid:version` (T1, T2); `MasterKeyProvider` com falha fechada no start; segredos versionados, mantendo as 5 últimas versões. |
+| **3 — Clientes e acesso** | API keys `evk_…` guardadas como SHA-256 e revogáveis (T5); primeiro admin por token de bootstrap de uso único; políticas por prefixo de caminho, negando por padrão (T4); mesmo 404 para proibido e inexistente, e rate limiting por IP e por cliente (T9). |
+| **4 — Auditoria** | Toda operação auditada na mesma transação, com falha fechada; cadeia de HMAC com keyset próprio (T6); checkpoints no log e endpoint de verificação; Actuator restrito a `health` e teste que procura segredos nos logs (T7). |
+| **5 — Rotação e entrega** | Rotação da KEK com re-embrulho em lotes retomável e destruição após carência (T3); fluxo de incidente com DEK nova e recifragem; medição do custo de leitura; guia de execução ponta a ponta. |
 
-- Esqueleto do projeto: Spring Boot com Maven, pacotes da ADR-0003 com `package-info.java`.
-- As seis regras da ADR-0003 como testes ArchUnit.
-- `docker-compose` com PostgreSQL e Flyway para as migrações.
-- GitHub Actions rodando build e testes em todo PR.
-- Documentos atualizados com as mudanças decididas no questionamento da Fase 2.
-
-### Semana 2 — Envelope encryption e segredos (28/12 a 03/01)
-
-- Tipo de valor mascarado para segredos e material de chave (T7).
-- Portas de criptografia no domínio e adapter Tink: DEK `AES256_GCM` por versão, embrulhada pela KEK, AAD `uuid:version` (T1, T2).
-- `MasterKeyProvider` lendo o keyset do arquivo em `VAULT_MASTER_KEYSET_PATH`, com falha fechada no start; script que gera o keyset local.
-- Segredos versionados: criar, ler a versão mais recente, ler uma versão, atualizar e manter as últimas 5.
-
-### Semana 3 — Clientes e controle de acesso (04/01 a 10/01)
-
-- API keys `evk_…` guardadas como SHA-256, mostradas uma vez, revogáveis (T5).
-- Primeiro admin criado por token de bootstrap de uso único; admin gerencia clientes e políticas, mas não lê segredos.
-- Políticas por prefixo de caminho, casando por segmento e negando por padrão (T4).
-- Mesmo 404 para proibido e inexistente, com a política avaliada antes do banco (T9).
-- Rate limiting por IP antes da autenticação e por cliente depois dela (T9).
-
-### Semana 4 — Auditoria (11/01 a 17/01)
-
-- Toda leitura, escrita, negação e operação de admin auditada, na mesma transação, com falha fechada.
-- Cadeia de HMAC com chave em keyset próprio e topo da cadeia travado contra escrita concorrente (T6).
-- Checkpoint periódico do topo da cadeia no log e endpoint de verificação contra um checkpoint.
-- Actuator restrito a `health`; teste que procura valores de segredo nos logs (T7).
-
-### Semana 5 — Rotação e entrega (18/01 a 24/01)
-
-- Rotação da KEK: nova chave primária, re-embrulho em lotes retomável, chave antiga desabilitada e destruída após 7 dias (T3).
-- Fluxo de incidente: DEK nova e recifragem de cada segredo.
-- Medição do custo das duas decifrações por leitura (prometida na ADR-0001).
-- README final com guia de execução e demonstração, e release `v1.0.0` na `main`.
-
-### Fora do prazo
+### Fora do escopo da v1
 
 Servidor MCP, Kubernetes, KMS de nuvem ou HSM, alta disponibilidade e múltiplas instâncias. O desenho
-deixa uma porta para o KMS (`MasterKeyProvider`), mas ele não será implementado.
+deixa uma porta para o KMS (`MasterKeyProvider`), mas ele não foi implementado.
 
 ## Como rodar
 
