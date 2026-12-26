@@ -48,6 +48,9 @@ linguagem visual do shadcn/ui e do ReUI.
      **8 horas**. Um login sempre cria uma sessão nova (sem fixação de sessão).
    - A cada requisição o cofre recarrega o cliente da sessão e recusa se a API key dele foi revogada.
      Revogar a chave encerra as sessões na hora.
+   - `GET /v1/session` responde quem é o admin da sessão, quando ela expira e o token CSRF (decisão 4).
+     O SPA a chama ao abrir e depois de cada recarga da página, que apaga o que estava na memória. Outra
+     origem não consegue ler essa resposta, porque o cofre não habilita CORS.
    - `DELETE /v1/session` encerra a sessão no servidor e apaga o cookie.
    - As sessões ficam **em memória**, como o rate limiting: o cofre roda numa instância só. Reiniciar o
      cofre desloga todo mundo.
@@ -56,8 +59,9 @@ linguagem visual do shadcn/ui e do ReUI.
 4. **Defesa contra requisições forjadas.**
    - `SameSite=Strict` impede o navegador de mandar o cookie a partir de outro site.
    - Além disso, toda requisição autenticada por cookie que muda estado (`POST`, `PUT`, `DELETE`) exige o
-     cabeçalho `X-CSRF-Token`. O token é aleatório, nasce com a sessão, volta no corpo do login e fica só
-     na memória do SPA. O cofre também confere o `Origin` contra a própria origem.
+     cabeçalho `X-CSRF-Token`. O token é aleatório e nasce com a sessão. Ele volta no corpo do login e
+     de `GET /v1/session`, e o SPA o guarda só na memória, nunca no `localStorage` nem num cookie legível
+     por script. O cofre também confere o `Origin` contra a própria origem.
    - O console nunca é exibido dentro de um frame (`frame-ancestors 'none'`).
 5. **Cabeçalhos de segurança em toda resposta do console.**
    - CSP sem nada inline: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;
