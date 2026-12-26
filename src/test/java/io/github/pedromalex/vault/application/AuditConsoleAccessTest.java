@@ -34,8 +34,8 @@ class AuditConsoleAccessTest {
     void aRefusedLoginIsADeniedOpeningWithTheClientWhenKnown() {
         ClientId known = ClientId.newId();
 
-        access.loginRefused(Optional.of(known));
-        access.loginRefused(Optional.empty());
+        access.sessionRefused(Optional.of(known));
+        access.sessionRefused(Optional.empty());
 
         assertThat(chain.events()).containsExactly(
                 event(known, AuditOperation.OPEN_SESSION, AuditOutcome.DENIED),

@@ -69,7 +69,7 @@ public record AuditEvent(ClientId client, AuditOperation operation, Optional<Sec
      * A refused console login: an opening that was denied. A key that matched no client names
      * {@link ClientId#UNKNOWN}.
      */
-    public static AuditEvent loginRefused(ClientId client) {
+    public static AuditEvent sessionRefused(ClientId client) {
         return session(client, AuditOperation.OPEN_SESSION, AuditOutcome.DENIED);
     }
 

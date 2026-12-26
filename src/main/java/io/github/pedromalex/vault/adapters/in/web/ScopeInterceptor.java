@@ -70,7 +70,7 @@ class ScopeInterceptor implements HandlerInterceptor {
             boolean allowed = !bySession && client.scope() == ClientScope.ADMIN;
             if (!allowed) {
                 rateLimits.authenticationFailed(request.getRemoteAddr());
-                audit.loginRefused(Optional.of(client.id()));
+                audit.sessionRefused(Optional.of(client.id()));
             }
             return allowedOr401(response, allowed);
         }

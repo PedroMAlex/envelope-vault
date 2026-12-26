@@ -60,7 +60,7 @@ class AuditEntryTest {
     /** ADR-0005: a refused login by a key that matched nobody fits the same layout, with the nil UUID as client. */
     @Test
     void aRefusedLoginOfAnUnknownClientEncodesTheNilUuidInTheSameLayout() {
-        AuditEvent refused = AuditEvent.loginRefused(ClientId.UNKNOWN);
+        AuditEvent refused = AuditEvent.sessionRefused(ClientId.UNKNOWN);
 
         byte[] input = AuditEntry.macInput(5, AT, refused, PREVIOUS);
 

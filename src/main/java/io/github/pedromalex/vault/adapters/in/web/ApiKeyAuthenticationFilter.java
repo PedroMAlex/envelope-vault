@@ -100,8 +100,10 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
         Optional<AuthenticatedClient> bySession = session.flatMap(found -> authenticateClient.reload(found.client()));
         Optional<AuthenticatedClient> client = byKey.or(() -> bySession);
         if (client.isEmpty()) {
+            // Only a record, never a step of the authentication: the 401 below goes out on every path, and the
+            // failure already counts against the address. The path only decides whether it is a console login.
             if (isLogin(request, path)) {
-                audit.loginRefused(Optional.empty());
+                audit.sessionRefused(Optional.empty());
             }
             writeUnauthorized(response);
             return;

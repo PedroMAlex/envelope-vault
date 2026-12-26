@@ -29,7 +29,7 @@ public class AuditConsoleAccess {
     }
 
     /** @param client the client whose valid key or session was refused, or empty when the key matched nobody */
-    public void loginRefused(Optional<ClientId> client) {
-        audit.record(AuditEvent.loginRefused(client.orElse(ClientId.UNKNOWN)));
+    public void sessionRefused(Optional<ClientId> client) {
+        audit.record(AuditEvent.sessionRefused(client.orElse(ClientId.UNKNOWN)));
     }
 }

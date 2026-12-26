@@ -126,8 +126,8 @@ final class TransactionalAdminUseCases {
         }
 
         @Override
-        public void loginRefused(Optional<ClientId> client) {
-            transactions.run(() -> super.loginRefused(client));
+        public void sessionRefused(Optional<ClientId> client) {
+            transactions.run(() -> super.sessionRefused(client));
         }
     }
 }
