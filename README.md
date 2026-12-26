@@ -249,6 +249,9 @@ Toda rota exige `Authorization: Bearer evk_…`, menos `/actuator/health` e o bo
 uma chave inválida ou revogada, a resposta é sempre o mesmo 401. As API keys ficam no banco só como SHA-256.
 
 ```bash
+# Lista os clientes com escopo, políticas e estado da chave (nunca a chave nem o hash)
+curl -s $VAULT/v1/admin/clients -H "Authorization: Bearer $ADMIN_KEY" | jq
+
 # Revoga a chave do cliente; vale já na requisição seguinte
 curl -s -X DELETE $VAULT/v1/admin/clients/$CLIENT_ID/key -H "Authorization: Bearer $ADMIN_KEY"
 

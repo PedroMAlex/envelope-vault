@@ -4,6 +4,7 @@ import io.github.pedromalex.vault.application.AuthenticatedClient;
 import io.github.pedromalex.vault.application.BootstrapAdmin;
 import io.github.pedromalex.vault.application.GrantPolicy;
 import io.github.pedromalex.vault.application.IssuedClient;
+import io.github.pedromalex.vault.application.ListClients;
 import io.github.pedromalex.vault.application.RegisterClient;
 import io.github.pedromalex.vault.application.RemovePolicy;
 import io.github.pedromalex.vault.application.RevokeClient;
@@ -11,14 +12,18 @@ import io.github.pedromalex.vault.domain.BootstrapRefusedException;
 import io.github.pedromalex.vault.domain.ClientId;
 import io.github.pedromalex.vault.domain.ClientName;
 import io.github.pedromalex.vault.domain.ClientScope;
+import io.github.pedromalex.vault.domain.ClientSummary;
 import io.github.pedromalex.vault.domain.PathPolicy;
 import io.github.pedromalex.vault.domain.SensitiveValue;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -31,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Clients and their API keys. {@code POST /v1/bootstrap} turns the one-time token into the first admin;
  * {@code POST /v1/admin/clients} registers a client. Both return the new key once, never again.
+ * {@code GET /v1/admin/clients} lists every client with its policies and key state, never the key or its hash.
  * {@code DELETE /v1/admin/clients/{id}/key} revokes a client's key from the next request on.
  * {@code PUT /v1/admin/clients/{id}/policies/payments/*} grants a path policy and {@code DELETE} on the same
  * route removes it, both from the client's next request on (T4).
@@ -47,14 +53,16 @@ public class ClientController {
     private final RevokeClient revokeClient;
     private final GrantPolicy grantPolicy;
     private final RemovePolicy removePolicy;
+    private final ListClients listClients;
 
     public ClientController(BootstrapAdmin bootstrapAdmin, RegisterClient registerClient, RevokeClient revokeClient,
-            GrantPolicy grantPolicy, RemovePolicy removePolicy) {
+            GrantPolicy grantPolicy, RemovePolicy removePolicy, ListClients listClients) {
         this.bootstrapAdmin = bootstrapAdmin;
         this.registerClient = registerClient;
         this.revokeClient = revokeClient;
         this.grantPolicy = grantPolicy;
         this.removePolicy = removePolicy;
+        this.listClients = listClients;
     }
 
     record BootstrapRequest(String name) {
@@ -72,6 +80,26 @@ public class ClientController {
         public String toString() {
             return "IssuedResponse[id=" + id + ", name=" + name + ", scope=" + scope + ", apiKey=***]";
         }
+    }
+
+    /**
+     * One client in a listing. There is deliberately no field for the key or its hash (T5).
+     *
+     * @param policies  the granted prefixes, as {@code payments/*}, sorted
+     * @param keyState  {@code active} while the key authenticates, {@code revoked} after
+     * @param revokedAt when the key was revoked; {@code null} while it authenticates
+     */
+    record SummaryResponse(String id, String name, String scope, List<String> policies, String keyState,
+            Instant revokedAt, Instant createdAt) {
+    }
+
+    record ListResponse(List<SummaryResponse> clients) {
+    }
+
+    @GetMapping("/v1/admin/clients")
+    @RequiresScope(ClientScope.ADMIN)
+    ListResponse list() {
+        return new ListResponse(listClients.list().stream().map(ClientController::toResponse).toList());
     }
 
     @PostMapping("/v1/bootstrap")
@@ -142,6 +170,13 @@ public class ClientController {
             return ClientScope.ADMIN;
         }
         throw new InvalidRequestException("\"scope\" must be \"client\" or \"admin\"");
+    }
+
+    private static SummaryResponse toResponse(ClientSummary summary) {
+        List<String> policies = summary.policies().policies().stream().map(PathPolicy::toString).sorted().toList();
+        return new SummaryResponse(summary.id().toString(), summary.name().value(),
+                summary.scope().name().toLowerCase(Locale.ROOT), policies, summary.revoked() ? "revoked" : "active",
+                summary.revokedAt().orElse(null), summary.createdAt());
     }
 
     private static IssuedResponse toResponse(IssuedClient issued) {

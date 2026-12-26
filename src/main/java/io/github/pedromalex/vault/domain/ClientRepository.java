@@ -1,5 +1,6 @@
 package io.github.pedromalex.vault.domain;
 
+import java.util.List;
 import java.util.Optional;
 
 /** Stores clients. Sees only the hash of each key. */
@@ -25,4 +26,7 @@ public interface ClientRepository {
      * @return false if no client has this id
      */
     boolean revoke(ClientId id);
+
+    /** Every client, revoked ones included, with its policies, sorted by name. */
+    List<ClientSummary> findAll();
 }

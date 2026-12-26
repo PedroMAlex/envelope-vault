@@ -7,6 +7,7 @@ import io.github.pedromalex.vault.application.AuditTrail;
 import io.github.pedromalex.vault.application.AuthenticateClient;
 import io.github.pedromalex.vault.application.BootstrapAdmin;
 import io.github.pedromalex.vault.application.GrantPolicy;
+import io.github.pedromalex.vault.application.ListClients;
 import io.github.pedromalex.vault.application.RegisterClient;
 import io.github.pedromalex.vault.application.RemovePolicy;
 import io.github.pedromalex.vault.application.RevokeClient;
@@ -77,5 +78,11 @@ public class ClientsConfiguration {
     @Bean
     RevokeClient revokeClient(ClientRepository repository, AuditTrail audit, AuditedTransactions transactions) {
         return new TransactionalAdminUseCases.Revoke(repository, audit, transactions);
+    }
+
+    // A single read with no audit entry, so it needs no transaction of its own.
+    @Bean
+    ListClients listClients(ClientRepository repository) {
+        return new ListClients(repository);
     }
 }
